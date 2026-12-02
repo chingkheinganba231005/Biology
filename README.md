@@ -95,7 +95,7 @@ Real cancer genomics and clinical data, then end-to-end projects that use the wh
 ## Running the notebooks
 
 ```bash
-python3 -m pip install -U jupyter numpy pandas matplotlib seaborn scipy scikit-learn statsmodels biopython rdkit scanpy lifelines torch requests
+python3 -m pip install -U jupyter numpy pandas matplotlib seaborn scipy scikit-learn statsmodels biopython rdkit scanpy leidenalg igraph lifelines torch requests
 jupyter notebook
 ```
 
