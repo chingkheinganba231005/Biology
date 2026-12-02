@@ -318,7 +318,7 @@
      "n": "23",
      "title": "Capstone: a precision-oncology analysis",
      "path": "cancer/23-capstone-oncology/",
-     "ready": false,
+     "ready": true,
      "kind": "Capstone",
      "desc": "From a tumour cohort's mutations and expression to subtypes, biomarkers and outcomes."
     }
