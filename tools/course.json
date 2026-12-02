@@ -294,7 +294,7 @@
      "n": "20",
      "title": "Cancer genomics and mutational signatures",
      "path": "cancer/20-cancer-genomics/",
-     "ready": false,
+     "ready": true,
      "kind": "Project",
      "desc": "Driver genes, mutation spectra and signature extraction with non-negative matrix factorisation."
     },

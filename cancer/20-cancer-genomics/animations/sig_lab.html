@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Signature Lab</title><link rel="stylesheet" href="../../../assets/pg.css"></head><body>
+<div class="ctl" id="ctl"></div>
+<svg id="sv" viewBox="0 0 720 260" role="img" aria-label="96-channel mutation spectrum"></svg>
+<div class="read" style="margin:6px 0">
+  <span class="stat">dominant process <b id="dom">—</b></span>
+  <span class="stat">total mutations <b id="tot">—</b></span>
+</div>
+<div class="msg">You are the mix of mutational processes acting on a tumour. Slide the exposure to <b style="color:#15bfe8">smoking</b>, <b style="color:#e23b3b">UV</b> and <b style="color:#e23b3b">ageing</b> and watch the 96-channel spectrum form (coloured by substitution type, like a COSMIC plot). Notice that UV and ageing both pile into the red C>T block but in different sub-patterns, that overlap is why separating them needs NMF, not the eye.</div>
+<script src="../../../assets/pg.js"></script>
+<script>
+const {$, s, slider, rng} = PG;
+const SUBS = ["C>A","C>G","C>T","T>A","T>C","T>G"], BASES = "ACGT";
+const COL = {"C>A":"#15bfe8","C>G":"#333333","C>T":"#e23b3b","T>A":"#bdbdbd","T>C":"#8fd14f","T>G":"#f0a9c0"};
+const channels = [];
+for (const sub of SUBS) for (const f of BASES) for (const t of BASES) channels.push([f, sub, t]);
+
+function makeSig(weight, noise, seed) {
+  const r = rng(seed); let v = channels.map(([f, sub, t]) => weight(f, sub, t) + noise * r());
+  const sum = v.reduce((a, b) => a + b, 0); return v.map(x => x / sum);
+}
+const smoking = makeSig((f,s,t)=> s==="C>A"?3:0.08, 0.15, 1);
+const uv      = makeSig((f,s,t)=> (s==="C>T" && "CT".includes(f))?3:0.08, 0.1, 2);
+const clock   = makeSig((f,s,t)=> (s==="C>T" && t==="G")?4:0.05, 0.05, 3);
+
+const ctls = {
+  sm: slider("smoking exposure", 0, 1, 0.05, 0.3, v=>v.toFixed(2), draw),
+  uv: slider("UV exposure", 0, 1, 0.05, 0.2, v=>v.toFixed(2), draw),
+  ag: slider("ageing exposure", 0, 1, 0.05, 0.5, v=>v.toFixed(2), draw),
+};
+Object.values(ctls).forEach(c => $("ctl").append(c.el));
+
+function draw() {
+  let e = [ctls.sm.value, ctls.uv.value, ctls.ag.value];
+  const es = e.reduce((a,b)=>a+b,0) || 1; e = e.map(x=>x/es);
+  const spec = channels.map((_, i) => e[0]*smoking[i] + e[1]*uv[i] + e[2]*clock[i]);
+  const mx = Math.max(...spec);
+  const svg = $("sv"), W = 720, H = 260, L = 44, B = 26, T = 14;
+  const bw = (W - L - 6) / 96;
+  const parts = [];
+  channels.forEach(([f, sub, t], i) => {
+    const h = (H - T - B) * spec[i] / (mx * 1.1);
+    parts.push(s("rect", { x: L + i * bw, y: H - B - h, width: bw * 0.9, height: h, fill: COL[sub] }));
+  });
+  // substitution header blocks
+  SUBS.forEach((sub, j) => parts.push(s("rect", { x: L + j * 16 * bw, y: 2, width: 16 * bw * 0.97, height: 8, fill: COL[sub] })));
+  SUBS.forEach((sub, j) => parts.push(s("text", { x: L + (j * 16 + 8) * bw, y: H - 8, class: "tx", "text-anchor": "middle" }, sub)));
+  parts.push(s("text", { x: 12, y: H/2, class: "tx", "text-anchor": "middle", transform: `rotate(-90 12 ${H/2})` }, "fraction"));
+  svg.replaceChildren(...parts);
+  const names = ["Smoking", "UV", "Ageing"];
+  $("dom").textContent = names[e.indexOf(Math.max(...e))];
+  $("tot").textContent = "(exposures " + e.map(x=>x.toFixed(2)).join(" / ") + ")";
+}
+draw();
+</script>
+</body></html>
