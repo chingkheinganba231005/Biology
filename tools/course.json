@@ -302,7 +302,7 @@
      "n": "21",
      "title": "Survival analysis",
      "path": "cancer/21-survival/",
-     "ready": false,
+     "ready": true,
      "kind": "Project",
      "desc": "Kaplan–Meier curves, log-rank tests and Cox models on real patient cohorts."
     },

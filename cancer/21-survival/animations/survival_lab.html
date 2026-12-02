@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Survival Trial Lab</title><link rel="stylesheet" href="../../../assets/pg.css"></head><body>
+<div class="ctl" id="ctl"></div>
+<div class="row"><button id="re" type="button">Run the trial again (new patients)</button></div>
+<svg id="sv" viewBox="0 0 700 330" role="img" aria-label="Kaplan-Meier survival curves"></svg>
+<div class="read" style="margin:8px 0">
+  <span class="stat">log-rank p <b id="p">—</b></span>
+  <span class="stat">deaths observed <b id="dd">—</b></span>
+  <span class="stat" id="verdict"></span>
+</div>
+<div class="msg">A simulated randomised trial. <b style="color:#c23a4f">Control</b> vs <b style="color:#1f8a4c">treatment</b> Kaplan–Meier curves, with the log-rank p-value. Lower the treatment's hazard ratio (bigger effect) to separate the curves; raise the sample size or lower censoring to sharpen the test. See how a real effect can still miss significance in a small trial, the events carry the signal.</div>
+<script src="../../../assets/pg.js"></script>
+<script>
+const {$, s, slider, plot, rng} = PG;
+let R = rng(42);
+const studyEnd = 60, median = 24;
+
+function cohort(n, hr, dropout) {
+  const rate = Math.log(2) / median * hr, T = [], E = [];
+  for (let i = 0; i < n; i++) {
+    const tt = -Math.log(R()) / rate;
+    const drop = (R() < dropout) ? R() * studyEnd : studyEnd;
+    const obs = Math.min(tt, drop); T.push(obs); E.push(tt <= drop ? 1 : 0);
+  }
+  return { T, E };
+}
+function km(T, E) {
+  const deaths = [...new Set(T.filter((t, i) => E[i] === 1))].sort((a, b) => a - b);
+  let prev = 1; const xs = [0], ys = [1];
+  for (const ti of deaths) {
+    const nrisk = T.filter(t => t >= ti).length;
+    const d = T.filter((t, i) => t === ti && E[i] === 1).length;
+    const sv = prev * (1 - d / nrisk);
+    xs.push(ti, ti); ys.push(prev, sv); prev = sv;
+  }
+  xs.push(studyEnd); ys.push(prev);
+  return { xs, ys };
+}
+function logrank(T1, E1, T2, E2) {
+  const times = [...new Set([...T1.filter((t, i) => E1[i] === 1), ...T2.filter((t, i) => E2[i] === 1)])].sort((a, b) => a - b);
+  let O1 = 0, Ex = 0, V = 0;
+  for (const ti of times) {
+    const n1 = T1.filter(t => t >= ti).length, n2 = T2.filter(t => t >= ti).length, n = n1 + n2;
+    const d1 = T1.filter((t, i) => t === ti && E1[i] === 1).length;
+    const d2 = T2.filter((t, i) => t === ti && E2[i] === 1).length, d = d1 + d2;
+    if (n < 2) continue;
+    O1 += d1; Ex += d * n1 / n; V += d * (n1 / n) * (n2 / n) * (n - d) / (n - 1);
+  }
+  const chi2 = (O1 - Ex) ** 2 / V;
+  // chi-square(df=1) survival = erfc(sqrt(chi2/2))
+  const p = erfc(Math.sqrt(chi2 / 2));
+  return { chi2, p };
+}
+function erfc(x) { // Abramowitz-Stegun approximation
+  const z = Math.abs(x), t = 1 / (1 + 0.5 * z);
+  const r = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 +
+    t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 +
+    t * (-0.82215223 + t * 0.17087277))))))))); return x >= 0 ? r : 2 - r;
+}
+
+const ctls = {
+  hr: slider("treatment hazard ratio (lower = better drug)", 0.3, 1.0, 0.05, 0.6, v => v.toFixed(2), draw),
+  n: slider("patients per arm", 20, 400, 20, 80, v => v.toFixed(0), draw),
+  cens: slider("censoring / dropout", 0, 0.6, 0.05, 0.15, v => (100 * v).toFixed(0) + "%", draw),
+};
+Object.values(ctls).forEach(c => $("ctl").append(c.el));
+$("re").addEventListener("click", () => { R = rng((Math.random() * 1e6) | 0); draw(); });
+
+function draw() {
+  R = rng(99);                           // fixed within a parameter set; "Run again" reseeds
+  const c = cohort(ctls.n.value, 1.0, ctls.cens.value);
+  const t = cohort(ctls.n.value, ctls.hr.value, ctls.cens.value);
+  const kc = km(c.T, c.E), kt = km(t.T, t.E);
+  plot($("sv"), [
+    { xs: kc.xs, ys: kc.ys, color: "#c23a4f", width: 2.2, label: "control" },
+    { xs: kt.xs, ys: kt.ys, color: "#1f8a4c", width: 2.2, label: "treatment" },
+  ], { W: 700, H: 330, xmin: 0, xmax: studyEnd, ymin: 0, ymax: 1, xlabel: "months", ylabel: "survival probability" });
+  const lr = logrank(c.T, c.E, t.T, t.E);
+  $("p").textContent = lr.p < 1e-4 ? lr.p.toExponential(1) : lr.p.toFixed(4);
+  $("dd").textContent = c.E.reduce((a, b) => a + b, 0) + t.E.reduce((a, b) => a + b, 0);
+  $("verdict").innerHTML = lr.p < 0.05
+    ? "<b style='color:var(--ok)'>significant (p < 0.05)</b>"
+    : "<b style='color:var(--bad)'>not significant</b>";
+}
+draw();
+</script>
+</body></html>
