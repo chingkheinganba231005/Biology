@@ -5,7 +5,7 @@ number: "6"
 subtitle: Measuring which genes are switched on, genome-wide. RNA-seq counts, why they must be normalised, the negative-binomial model, differential-expression testing and false-discovery control, worked end to end on 200 real breast tumours.
 notebook: rnaseq.ipynb
 time: About 2.5 hours
-needs: Part 1; prerequisites P4, P6 and P11
+needs: Primers S1, S2, S3; prerequisites P4, P6 and P11
 prev: ../../index.html
 prev_title: Course home
 next: ../07-single-cell/index.html
@@ -16,6 +16,20 @@ Part 1 read DNA. Part 2 reads what the cell actually *does* with it, starting wi
 
 :::eli5
 Every cell has the same 20,000 genes but uses a different subset (prerequisite P6). RNA-seq counts how many RNA copies of each gene are floating in a sample: a readout of which genes are "on" and how loudly. To compare two groups of samples, say aggressive versus mild tumours, you look for genes whose counts are consistently different. The hard part is telling a real difference from random noise when you are testing thousands of genes at once, which is what most of this chapter is about.
+:::
+
+:::prereq
+This chapter leans on three short primers. Read them first and it'll feel easy instead of hand-wavy.
+<ul>
+<li><b>Primer S1 (distributions)</b>: why counts are random, and the <b>negative binomial</b> we use to model them. This is the one that explains the "overdispersion" plot below.</li>
+<li><b>Primer S2 (significance)</b>: what a p-value means, and the <b>multiple-testing / FDR</b> problem you hit the moment you test 20,000 genes.</li>
+<li><b>Primer S3 (regression/GLM)</b>: the <b>negative-binomial GLM</b> that is literally the differential-expression test, the coefficient is the log fold-change.</li>
+<li><b>Biology</b>: P4 (gene to protein), P6 (gene regulation), P11 (the lab toolkit).</li>
+</ul>
+:::
+
+:::tools
+<b>What the industry uses.</b> The standard differential-expression tools are <b>DESeq2</b> and <b>edgeR</b> (both R/Bioconductor) and <b>limma-voom</b>; in Python the direct port is <b>pydeseq2</b>. They all fit a negative-binomial model per gene, exactly the model we build here with <code>statsmodels</code>. We use <code>statsmodels</code> so every step is visible and runs anywhere, then point out where DESeq2 does something smarter (mainly how it borrows information across genes to estimate dispersion). If you put "DESeq2 / edgeR / limma" on your CV, this chapter is what you need to actually understand.
 :::
 
 ## From RNA to a count matrix
@@ -103,62 +117,81 @@ R["frac_over"] = f"{frac_over:.0%}"
 
 Most genes ({{frac_over}}) have variance well above the mean, far from Poisson. The right model is the **negative binomial**, whose variance is mean + φ·mean² (the dispersion φ captures biological variability). This is the model behind DESeq2 and edgeR, the two standard differential-expression tools. A key trick they use: with only a handful of replicates, each gene's dispersion is poorly estimated, so they **share information across genes**, shrinking each gene's noisy estimate toward the trend, which is why they work with as few as 3 replicates.
 
-## Differential expression: testing one gene
+## Differential expression: the negative-binomial GLM
 
-For each gene, we ask: is its mean expression different between Basal and Luminal tumours, by more than we'd expect from noise? With our 100-vs-100 design we have plenty of samples, so a test on log-normalised values is reliable. Let's do it for one gene, then all genes.
+Now the real test. For each gene we ask: is its mean count different between Basal and Luminal tumours, more than biological noise would give? The right tool is the one from primer S3: a **negative-binomial GLM** on the raw counts. This is what DESeq2 and edgeR do. The model for a gene is
+
+$$\log(\text{mean count}) = \beta_0 + \beta_1\cdot[\text{Basal}] + \log(\text{library size}),$$
+
+where the `log(library size)` offset soaks up sequencing-depth differences (so we don't have to pre-divide the counts), and the coefficient `β₁` is the log fold-change between subtypes. Its p-value is the differential-expression test for that gene.
 
 ```python
-from scipy import stats
-def test_gene(gene):
-    b = logcpm.loc[gene, basal].values
-    l = logcpm.loc[gene, luminal].values
-    lfc = b.mean() - l.mean()                         # log2 fold change (Basal vs Luminal)
-    t, p = stats.ttest_ind(b, l, equal_var=False)
-    return lfc, p
+import statsmodels.api as sm
+from statsmodels.stats.multitest import multipletests
 
+# design matrix: a column of 1s (intercept) and a 0/1 column for "is this sample Basal?"
+design = sm.add_constant(is_basal.astype(float))
+log_offset = np.log(lib_sizes.values)            # per-sample sequencing-depth offset, like DESeq2/edgeR
+
+# independent filtering: only test genes with enough counts to fit stably (standard practice).
+# genes that are barely expressed carry no signal and just add to the multiple-testing burden.
+mean_count = counts.mean(axis=1)
+expressed = counts.index[mean_count >= 10]
+C = counts.loc[expressed]
+print(f"testing {len(C):,} expressed genes (dropped {counts.shape[0]-len(C):,} low-count genes)")
+
+def nb_differential(y):
+    """Fit one gene's counts with a negative-binomial GLM; return (log2 fold-change, p-value)."""
+    mu = y.mean()
+    if mu <= 0:
+        return np.nan, np.nan
+    # estimate this gene's dispersion by method-of-moments on depth-normalised counts.
+    # (DESeq2 does something fancier here: it shrinks each gene's noisy estimate toward a
+    #  genome-wide trend, which is why it works with 3 replicates. With 100 per group we can
+    #  afford a simple per-gene estimate.)
+    y_cpm = y / lib_sizes.values * 1e6
+    phi = max((y_cpm.var() - y_cpm.mean()) / y_cpm.mean()**2, 1e-3)
+    try:
+        model = sm.GLM(y, design, offset=log_offset,
+                       family=sm.families.NegativeBinomial(alpha=phi)).fit()
+        log2fc = model.params[1] / np.log(2)     # convert natural-log coefficient to log2 fold-change
+        return log2fc, model.pvalues[1]
+    except Exception:
+        return np.nan, np.nan
+
+# a few known marker genes first, so we can sanity-check against the biology (prerequisite P12)
 for gene in ["ESR1", "FOXA1", "FOXM1", "KRT5", "GATA3"]:
-    if gene in logcpm.index:
-        lfc, p = test_gene(gene)
-        direction = "higher in Basal" if lfc > 0 else "higher in Luminal"
-        print(f"{gene:6s}: log2FC {lfc:+.2f} ({direction}), p = {p:.1e}")
+    if gene in C.index:
+        lfc, p = nb_differential(C.loc[gene].values.astype(float))
+        where = "higher in Basal" if lfc > 0 else "higher in Luminal"
+        print(f"{gene:6s}: log2FC {lfc:+.2f} ({where}), p = {p:.1e}")
 ```
 
-The known markers come out exactly as the biology predicts (prerequisite P12): the oestrogen receptor **ESR1** and luminal factors **FOXA1**, **GATA3** are far higher in Luminal tumours, while the proliferation gene **FOXM1** and basal keratin **KRT5** are higher in Basal. These genes define the subtypes, and our test recovers them. Now every gene at once:
+The markers land exactly where the biology says they should (prerequisite P12): the oestrogen receptor **ESR1** and the luminal factors **FOXA1** and **GATA3** are far higher in Luminal tumours, while the proliferation gene **FOXM1** and basal keratin **KRT5** are higher in Basal. These genes define the subtypes, and the NB-GLM recovers them from raw counts. Now run it on every expressed gene.
 
 ```python
-results = pd.DataFrame({g: test_gene(g) for g in logcpm.index}, index=["log2FC", "pvalue"]).T
-results = results.dropna()
-print(f"tested {len(results):,} genes; {np.mean(results.pvalue < 0.05):.0%} have p < 0.05")
+# fit the model for all genes (this is the heavy step; DESeq2 does the same loop in C)
+rows = [nb_differential(C.loc[g].values.astype(float)) for g in C.index]
+results = pd.DataFrame(rows, index=C.index, columns=["log2FC", "pvalue"]).dropna()
+print(f"fitted {len(results):,} genes; {np.mean(results.pvalue < 0.05):.0%} have a raw p < 0.05")
 ```
 
 ## The multiple-testing problem
 
-Here is the trap. We tested ~6,000 genes. If none truly differed, a p < 0.05 cutoff would still flag 5% of them, ~300 genes, purely by chance. With thousands of tests, "p < 0.05" is meaningless. We must control the **false discovery rate** (FDR): the expected fraction of our "hits" that are false.
-
-The **Benjamini–Hochberg** procedure does this. Sort the p-values; the FDR-adjusted value (**q-value**) for the gene at rank $i$ out of $m$ is $p_{(i)} \cdot m / i$ (enforced to be monotone). Calling everything with q < 0.05 guarantees that, on average, only 5% of the calls are false.
+Here's the trap from primer S2, now for real. We tested thousands of genes. If none truly differed, a raw p < 0.05 cutoff would still flag 5% of them purely by chance. So we control the **false-discovery rate** (FDR): the expected fraction of our "hits" that are false. The standard method is **Benjamini-Hochberg**, and it's the exact step DESeq2 applies at the end to produce its adjusted p-values.
 
 ```python
-def benjamini_hochberg(pvalues):
-    p = np.asarray(pvalues)
-    order = np.argsort(p)
-    m = len(p)
-    q = np.empty(m)
-    q[order] = p[order] * m / (np.arange(m) + 1)
-    # enforce monotonicity from the largest p downward
-    q_sorted = q[order]
-    q_sorted = np.minimum.accumulate(q_sorted[::-1])[::-1]
-    q[order] = np.minimum(q_sorted, 1)
-    return q
-
-results["qvalue"] = benjamini_hochberg(results.pvalue.values)
+# Benjamini-Hochberg FDR correction, the standard statsmodels one-liner (primer S2).
+# the q-value is the adjusted p-value: call hits at q < 0.05.
+results["qvalue"] = multipletests(results.pvalue.values, method="fdr_bh")[1]
 n_nominal = int((results.pvalue < 0.05).sum())
 n_fdr = int((results.qvalue < 0.05).sum())
-print(f"genes with p < 0.05 (naive): {n_nominal:,}")
+print(f"genes with raw p < 0.05:          {n_nominal:,}")
 print(f"genes with FDR q < 0.05 (corrected): {n_fdr:,}")
 R["n_nominal"] = f"{n_nominal:,}"; R["n_fdr"] = f"{n_fdr:,}"
 ```
 
-Here so many genes genuinely differ between these very different subtypes that most survive, but the correction is what makes any such claim trustworthy. The playground's second tab lets you watch FDR control in action: add replicates to detect more true genes, and see that the false fraction among your hits stays near the threshold you set.
+These two subtypes are so different that many genes genuinely change, so a lot survive the correction, but the correction is what lets you trust any single one of them. The playground's second tab lets you watch FDR control in action: add replicates to detect more true genes, and see the false fraction among your hits stay near the threshold you set.
 
 ## The volcano plot
 
