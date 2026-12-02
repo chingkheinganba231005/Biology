@@ -5,7 +5,7 @@ number: "20"
 subtitle: Every cancer genome is a crime scene that records the processes that damaged it. Each mutational process, UV light, tobacco smoke, a broken repair system, leaves a characteristic fingerprint in the pattern of mutations. We build the 96-channel mutation spectrum and use matrix factorisation to pull those overlapping fingerprints apart, reading a tumour's causal history from its DNA.
 notebook: cancer_genomics.ipynb
 time: About 3 hours
-needs: Chapters 8 and 19, prerequisite P12
+needs: Primer S1; chapter 8; prerequisite P12
 prev: ../../systems/19-tumour-evolution/index.html
 prev_title: 19 · Tumour growth and evolution
 next: ../21-survival/index.html
@@ -16,6 +16,19 @@ Chapter 19 treated the tumour as an evolving population. Now we read its genome.
 
 :::eli5
 Imagine every burglar leaves a slightly different kind of mess. Years later you find a house ransacked by several burglars at once, the messes overlaid. Could you figure out how many burglars there were and what each one's style was, just from the combined mess? That is exactly the mutational-signatures problem: a tumour's DNA damage is the overlaid handiwork of several mutational processes (sun, smoke, ageing, broken repair), and a clever matrix trick pulls the combined pattern apart into the individual culprits and how much each contributed. The answer can tell a patient that their cancer was caused by smoking, or that it has a repair defect making it vulnerable to a specific drug.
+:::
+
+:::prereq
+<ul>
+<li><b>Chapter 8</b>: this chapter is unsupervised learning applied to mutations. If NMF / dimensionality reduction is hazy, skim chapter 8 first.</li>
+<li><b>Maths</b>: you should be comfortable with a <b>matrix</b> as a table of numbers and the idea of writing one matrix as a product of two smaller ones. That's all "matrix factorisation" means. No eigenvalues needed.</li>
+<li><b>Primer S1</b> helps for the Poisson noise we add to the simulated mutation counts.</li>
+<li><b>Biology</b>: P12 (cancer biology) for drivers, passengers and mutation.</li>
+</ul>
+:::
+
+:::tools
+<b>What the industry uses.</b> The field-standard tool for mutational signatures is <b>SigProfiler</b> (<code>SigProfilerExtractor</code> / <code>SigProfilerAssignment</code>), which maintains the <b>COSMIC</b> signature catalogue; <b>MutationalPatterns</b> and <b>deconstructSigs</b> are the common R alternatives. Under the hood they all do the non-negative matrix factorisation we build here with <b>scikit-learn</b>'s <code>NMF</code>. We use scikit-learn so the method is transparent, and name the real tools so you know what to install for actual patient data.
 :::
 
 ## The 96-channel mutation spectrum

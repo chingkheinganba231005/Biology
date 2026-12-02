@@ -38,11 +38,24 @@
     <p class="eyebrow">Omics and ML · Chapter 8</p>
     <h1>Machine learning for cancer genomics</h1>
     <p class="lede">Classifying tumours from gene expression, honestly. The curse of dimensionality, train/test discipline, the data-leakage trap that has wrecked real biomarker studies, regularisation, and how to interpret what a model learned. On 408 real breast tumours.</p>
-    <p class="meta">About 3 hours · Chapters 6–7</p>
+    <p class="meta">About 3 hours · Primers S2 and S3; chapters 6–7</p>
 <p>Gene expression carries enough information to tell tumour types apart, predict how a patient will respond to a drug, and estimate survival. Machine learning turns that promise into models. But genomics is a uniquely treacherous place to do machine learning: you typically have thousands or millions of measurements (genes) on only hundreds of patients, the opposite of the usual setting. Models overfit easily, and a subtle mistake, <strong>data leakage</strong>, has produced a long history of exciting biomarker papers that failed to replicate. This chapter teaches machine learning on genomic data the honest way, using it to classify real breast tumours into their molecular subtypes, and spends as much effort on <em>not fooling yourself</em> as on building the model.</p>
 <div class="box eli5">
 <p class="lab">Like you’re five</p>
 <p>Suppose you measure 20,000 genes in 200 patients and want to predict who has an aggressive cancer. With so many genes, some will line up with the answer purely by chance, like finding a "lucky" coin that happened to predict ten coin flips. A naive analysis mistakes this luck for a real discovery, and the "biomarker" fails on the next group of patients. The craft of this chapter is telling real signal from lucky noise: splitting data honestly, keeping the model simple, and checking it on patients it has never seen.</p>
+</div>
+<div class="box prereq">
+<p class="lab">Before you start — what you need</p>
+<ul>
+<li><b>Primer S3 (regression/GLM)</b>: <b>logistic regression</b> is the baseline classifier here, and it's the same model from S3 with a yes/no outcome.</li>
+<li><b>Primer S2 (significance)</b>: the leakage story is really about honest evaluation, the same mindset as not p-hacking.</li>
+<li><b>Maths</b>: vectors (a patient is a list of gene values), and the idea of distance between points. Comfort with "overfitting" helps but we explain it.</li>
+<li><b>Chapters 6–7</b> for where the expression matrix comes from.</li>
+</ul>
+</div>
+<div class="box tools">
+<p class="lab">Tools of the trade</p>
+<p><b>What the industry uses.</b> <b>scikit-learn</b> is the workhorse for this kind of tabular machine learning, and it's exactly what we use: <code>Pipeline</code>, <code>cross_val_score</code>, <code>SelectKBest</code>, the classifiers. For raw predictive power on tables people often add <b>XGBoost</b> or <b>LightGBM</b> (gradient-boosted trees); for deep learning it's <b>PyTorch</b> (chapter 9). The single most important habit in this chapter, putting every label-aware step inside the cross-validation with a <code>Pipeline</code>, is a scikit-learn feature, and getting it right is what separates a real biomarker study from one that won't replicate.</p>
 </div>
 <h2 id="the-data-four-breast-cancer-subtypes">The data: four breast cancer subtypes</h2>
 <p>We classify 408 breast tumours from TCGA into their four main <strong>molecular subtypes</strong> (prerequisite P12): Basal-like (aggressive, "triple-negative"), Luminal A (mild), Luminal B (intermediate) and HER2-enriched. Each tumour has expression values for ~6,000 genes. The subtypes guide real treatment decisions, so predicting them from expression is a genuine clinical task.</p>

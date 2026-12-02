@@ -36,11 +36,24 @@
     <p class="eyebrow">Cancer research and capstones · Chapter 20</p>
     <h1>Cancer genomics and mutational signatures</h1>
     <p class="lede">Every cancer genome is a crime scene that records the processes that damaged it. Each mutational process, UV light, tobacco smoke, a broken repair system, leaves a characteristic fingerprint in the pattern of mutations. We build the 96-channel mutation spectrum and use matrix factorisation to pull those overlapping fingerprints apart, reading a tumour's causal history from its DNA.</p>
-    <p class="meta">About 3 hours · Chapters 8 and 19, prerequisite P12</p>
+    <p class="meta">About 3 hours · Primer S1; chapter 8; prerequisite P12</p>
 <p>Chapter 19 treated the tumour as an evolving population. Now we read its genome. A cancer accumulates thousands of mutations, and remarkably, the <em>pattern</em> of those mutations encodes <strong>which processes caused them</strong>: the particular way UV light damages DNA differs from the way tobacco smoke does, or a failed repair enzyme, or just the slow tick of time. Each leaves a reproducible <strong>mutational signature</strong>. This chapter extracts those signatures from raw mutation data using the unsupervised learning of chapter 8, one of modern cancer genomics' signature achievements (Alexandrov et al., 2013).</p>
 <div class="box eli5">
 <p class="lab">Like you’re five</p>
 <p>Imagine every burglar leaves a slightly different kind of mess. Years later you find a house ransacked by several burglars at once, the messes overlaid. Could you figure out how many burglars there were and what each one's style was, just from the combined mess? That is exactly the mutational-signatures problem: a tumour's DNA damage is the overlaid handiwork of several mutational processes (sun, smoke, ageing, broken repair), and a clever matrix trick pulls the combined pattern apart into the individual culprits and how much each contributed. The answer can tell a patient that their cancer was caused by smoking, or that it has a repair defect making it vulnerable to a specific drug.</p>
+</div>
+<div class="box prereq">
+<p class="lab">Before you start — what you need</p>
+<ul>
+<li><b>Chapter 8</b>: this chapter is unsupervised learning applied to mutations. If NMF / dimensionality reduction is hazy, skim chapter 8 first.</li>
+<li><b>Maths</b>: you should be comfortable with a <b>matrix</b> as a table of numbers and the idea of writing one matrix as a product of two smaller ones. That's all "matrix factorisation" means. No eigenvalues needed.</li>
+<li><b>Primer S1</b> helps for the Poisson noise we add to the simulated mutation counts.</li>
+<li><b>Biology</b>: P12 (cancer biology) for drivers, passengers and mutation.</li>
+</ul>
+</div>
+<div class="box tools">
+<p class="lab">Tools of the trade</p>
+<p><b>What the industry uses.</b> The field-standard tool for mutational signatures is <b>SigProfiler</b> (<code>SigProfilerExtractor</code> / <code>SigProfilerAssignment</code>), which maintains the <b>COSMIC</b> signature catalogue; <b>MutationalPatterns</b> and <b>deconstructSigs</b> are the common R alternatives. Under the hood they all do the non-negative matrix factorisation we build here with <b>scikit-learn</b>'s <code>NMF</code>. We use scikit-learn so the method is transparent, and name the real tools so you know what to install for actual patient data.</p>
 </div>
 <h2 id="the-96-channel-mutation-spectrum">The 96-channel mutation spectrum</h2>
 <p>The trick is to describe each single-base mutation not just by <em>what</em> changed (C→A, C→T, …) but by its immediate neighbours, the bases just before (5′) and after (3′). There are 6 substitution types (by convention written from the pyrimidine, C or T) and $4\times4=16$ neighbour contexts each, giving <strong>96 channels</strong>. A tumour's whole mutation catalogue becomes a vector of 96 counts, and different processes light up different channels.</p>
