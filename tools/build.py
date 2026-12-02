@@ -44,6 +44,7 @@ BOX_TITLES = {
     "eli5": "Like you’re five", "idea": "The real idea", "quant": "Quant view", "bio": "Biology view", "lab": "In the lab", "data": "About the data",
     "trap": "Trap", "tip": "Tip", "note": "Note", "exercise": "Try it",
     "math": "The maths, from scratch", "check": "Check yourself",
+    "prereq": "Before you start — what you need", "tools": "Tools of the trade",
 }
 
 

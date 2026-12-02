@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>"Regression and the GLM: the engine under DESeq2, logistic models and Cox" · Cells to Code</title>
+<meta name="description" content="Regression is how you relate an outcome to one or more predictors, and the generalized linear model (GLM) is the one framework that covers nearly all of it. Learn it once and differential expression, logistic classifiers and survival models stop looking like three separate things and start looking like the same thing with different settings.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<link rel="stylesheet" href="../../assets/guide.css">
+<script>try{var t=localStorage.getItem('c2c-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../../index.html"><span class="logo" aria-hidden="true"></span>Cells to Code</a>
+  <span class="crumb">Primers · Maths & stats</span>
+  <button class="tocbtn" type="button" aria-controls="toc" aria-expanded="false">Contents</button>
+  <button class="themebtn" type="button" aria-label="Switch light or dark theme">Theme</button>
+  <span class="progress" aria-hidden="true"></span>
+</header>
+<div class="layout">
+  <nav class="toc" id="toc" aria-label="On this page">
+    <p class="toc-h">On this page</p>
+    <ol><li><a href="#linear-regression-fitting-a-line">Linear regression: fitting a line</a></li>
+<li><a href="#more-than-one-predictor-controlling-for-things">More than one predictor: controlling for things</a></li>
+<li><a href="#the-leap-when-the-outcome-isnt-a-normal-number">The leap: when the outcome isn't a Normal number</a></li>
+<li><a href="#logistic-regression-predicting-yesno">Logistic regression: predicting yes/no</a></li>
+<li><a href="#count-regression-this-is-what-deseq2-does">Count regression: this is what DESeq2 does</a></li>
+<li><a href="#survival-is-a-glm-shaped-model-too">Survival is a GLM-shaped model too</a></li>
+<li><a href="#reading-any-regression-table">Reading any regression table</a></li>
+<li><a href="#summary">Summary</a></li></ol>
+    <p class="toc-nb"><a href="regression_glm.ipynb" download>Download the notebook ↓</a></p>
+  </nav>
+  <main class="content">
+    <p class="eyebrow">Primers · Maths & stats</p>
+    <h1>"Regression and the GLM: the engine under DESeq2, logistic models and Cox"</h1>
+    <p class="lede">Regression is how you relate an outcome to one or more predictors, and the generalized linear model (GLM) is the one framework that covers nearly all of it. Learn it once and differential expression, logistic classifiers and survival models stop looking like three separate things and start looking like the same thing with different settings.</p>
+    <p class="meta">About 2 hours · Primers S1 and S2. Comfort with algebra and Python.</p>
+<p>A t-test compares two groups. But what if you want to ask "how does this gene change with drug dose, controlling for age and sex?" or "predict tumour vs normal from expression" or "which genes change between conditions, with the right count model?" All of these are <strong>regression</strong>, and all of them are the same underlying tool: the <strong>generalized linear model</strong>. This primer builds up from fitting a straight line to the GLM, and shows how it powers the differential-expression and survival analyses you'll meet later. Once it clicks, a huge amount of the field collapses into one idea.</p>
+<div class="box prereq">
+<p class="lab">Before you start — what you need</p>
+<ul>
+<li><b>Primer S1</b>: distributions, especially Normal, Poisson and negative binomial.</li>
+<li><b>Primer S2</b>: p-values and confidence intervals, you'll read them off regression tables here.</li>
+<li><b>Maths</b>: algebra, the equation of a line, and the idea of a logarithm. No matrix calculus required, we lean on the library.</li>
+<li><b>Programming</b>: basic Python and <code>pandas</code> dataframes.</li>
+</ul>
+</div>
+<div class="box tools">
+<p class="lab">Tools of the trade</p>
+<p><b>What the pros use.</b> <code>statsmodels</code> is the standard Python library for regression and GLMs, its results tables (coefficients, standard errors, p-values, confidence intervals) look like the ones in papers, and it speaks the R-style formula syntax (<code>"y ~ x + age"</code>) that statisticians use. <code>scikit-learn</code> does regression too but is built for prediction, not inference, so it hides the p-values. For <i>interpreting</i> effects you want <code>statsmodels</code>; for pure prediction you want <code>scikit-learn</code>. We use <code>statsmodels</code> here.</p>
+</div>
+<h2 id="linear-regression-fitting-a-line">Linear regression: fitting a line</h2>
+<p>The starting point. You have an outcome <code>y</code> and a predictor <code>x</code>, and you believe <code>y</code> goes up (or down) roughly linearly with <code>x</code>:
+$$y = a + b\,x + \text{noise}.$$
+Fitting means finding the intercept <code>a</code> and slope <code>b</code> that make the line pass as close to the points as possible (smallest total squared vertical gap, "least squares"). The slope <code>b</code> is the payoff: it says how much <code>y</code> changes per one-unit change in <code>x</code>.</p>
+<pre class="code"><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">mpl</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">statsmodels.api</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sm</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">statsmodels.formula.api</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">smf</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="n">mpl</span><span class="o">.</span><span class="n">rc</span><span class="p">(</span><span class="s2">"figure"</span><span class="p">,</span> <span class="n">dpi</span><span class="o">=</span><span class="mi">110</span><span class="p">);</span> <span class="n">mpl</span><span class="o">.</span><span class="n">rc</span><span class="p">(</span><span class="s2">"axes"</span><span class="p">,</span> <span class="n">labelsize</span><span class="o">=</span><span class="mi">12</span><span class="p">,</span> <span class="n">titlesize</span><span class="o">=</span><span class="mi">13</span><span class="p">)</span>
+<span class="n">IMAGES</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"images"</span><span class="p">);</span> <span class="n">IMAGES</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">save_fig</span><span class="p">(</span><span class="n">name</span><span class="p">):</span>
+    <span class="n">plt</span><span class="o">.</span><span class="n">tight_layout</span><span class="p">();</span> <span class="n">plt</span><span class="o">.</span><span class="n">savefig</span><span class="p">(</span><span class="n">IMAGES</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">.png"</span><span class="p">,</span> <span class="n">dpi</span><span class="o">=</span><span class="mi">150</span><span class="p">,</span> <span class="n">bbox_inches</span><span class="o">=</span><span class="s2">"tight"</span><span class="p">)</span>
+<span class="n">R</span> <span class="o">=</span> <span class="p">{}</span>
+<span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+
+<span class="c1"># fake data: a protein level that rises with drug dose</span>
+<span class="n">dose</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">uniform</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">80</span><span class="p">)</span>
+<span class="n">protein</span> <span class="o">=</span> <span class="mi">5</span> <span class="o">+</span> <span class="mf">1.8</span> <span class="o">*</span> <span class="n">dose</span> <span class="o">+</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">80</span><span class="p">)</span>       <span class="c1"># true slope is 1.8</span>
+<span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"dose"</span><span class="p">:</span> <span class="n">dose</span><span class="p">,</span> <span class="s2">"protein"</span><span class="p">:</span> <span class="n">protein</span><span class="p">})</span>
+
+<span class="c1"># fit with statsmodels using the formula interface (reads like a sentence)</span>
+<span class="n">fit</span> <span class="o">=</span> <span class="n">smf</span><span class="o">.</span><span class="n">ols</span><span class="p">(</span><span class="s2">"protein ~ dose"</span><span class="p">,</span> <span class="n">data</span><span class="o">=</span><span class="n">df</span><span class="p">)</span><span class="o">.</span><span class="n">fit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">fit</span><span class="o">.</span><span class="n">summary</span><span class="p">()</span><span class="o">.</span><span class="n">tables</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>                          <span class="c1"># the coefficient table</span>
+<span class="n">R</span><span class="p">[</span><span class="s2">"slope"</span><span class="p">]</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">fit</span><span class="o">.</span><span class="n">params</span><span class="p">[</span><span class="s1">'dose'</span><span class="p">]</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">"</span>
+</code></pre>
+<pre class="out">==============================================================================
+                 coef    std err          t      P&gt;|t|      [0.025      0.975]
+------------------------------------------------------------------------------
+Intercept      5.5468      0.635      8.729      0.000       4.282       6.812
+dose           1.6863      0.107     15.711      0.000       1.473       1.900
+==============================================================================</pre>
+<p>The coefficient table is the thing to get comfortable reading. Each row has the estimate (<code>coef</code>), its uncertainty (<code>std err</code>), a p-value (<code>P&gt;|t|</code>, is this coefficient different from zero?), and a 95% confidence interval. Here the <code>dose</code> slope comes out near 1.69, close to the true 1.8 we used, with a tiny p-value, so the dose effect is real.</p>
+<pre class="code"><code><span class="n">fig</span><span class="p">,</span> <span class="n">ax</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">7</span><span class="p">,</span> <span class="mi">4</span><span class="p">))</span>
+<span class="n">ax</span><span class="o">.</span><span class="n">scatter</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">dose</span><span class="p">,</span> <span class="n">df</span><span class="o">.</span><span class="n">protein</span><span class="p">,</span> <span class="n">s</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"#3a64c4"</span><span class="p">,</span> <span class="n">alpha</span><span class="o">=</span><span class="mf">0.6</span><span class="p">)</span>
+<span class="n">xs</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">100</span><span class="p">)</span>
+<span class="n">ax</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">xs</span><span class="p">,</span> <span class="n">fit</span><span class="o">.</span><span class="n">params</span><span class="p">[</span><span class="s2">"Intercept"</span><span class="p">]</span> <span class="o">+</span> <span class="n">fit</span><span class="o">.</span><span class="n">params</span><span class="p">[</span><span class="s2">"dose"</span><span class="p">]</span> <span class="o">*</span> <span class="n">xs</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"#c2416b"</span><span class="p">,</span> <span class="n">lw</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+        <span class="n">label</span><span class="o">=</span><span class="sa">f</span><span class="s2">"fit: protein = </span><span class="si">{</span><span class="n">fit</span><span class="o">.</span><span class="n">params</span><span class="p">[</span><span class="s1">'Intercept'</span><span class="p">]</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> + </span><span class="si">{</span><span class="n">fit</span><span class="o">.</span><span class="n">params</span><span class="p">[</span><span class="s1">'dose'</span><span class="p">]</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">·dose"</span><span class="p">)</span>
+<span class="n">ax</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="s2">"drug dose"</span><span class="p">);</span> <span class="n">ax</span><span class="o">.</span><span class="n">set_ylabel</span><span class="p">(</span><span class="s2">"protein level"</span><span class="p">);</span> <span class="n">ax</span><span class="o">.</span><span class="n">legend</span><span class="p">();</span> <span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s2">"Linear regression: a line through the data"</span><span class="p">)</span>
+<span class="n">save_fig</span><span class="p">(</span><span class="s2">"linreg"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</code></pre>
+
+<figure><img src="images/linreg.png" alt="Figure S3-1. A linear regression line through dose-response data. The slope (1.8 per dose unit) is the number you care about, and the confidence interval around it tells you how sure to be. Everything else in this primer is a twist on this picture." loading="lazy"><figcaption><b>Figure "S3"-1.</b> Figure S3-1. A linear regression line through dose-response data. The slope (1.8 per dose unit) is the number you care about, and the confidence interval around it tells you how sure to be. Everything else in this primer is a twist on this picture.</figcaption></figure>
+
+<h2 id="more-than-one-predictor-controlling-for-things">More than one predictor: controlling for things</h2>
+<p>Real questions have confounders. Maybe older patients both take higher doses and have higher protein anyway, so some of the "dose effect" is really an age effect. Multiple regression handles this: put both predictors in, and each coefficient is the effect of that variable <strong>holding the others fixed</strong>. This is what "controlling for age" means, and it's one of the most useful ideas in all of statistics.</p>
+<pre class="code"><code><span class="n">age</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">uniform</span><span class="p">(</span><span class="mi">30</span><span class="p">,</span> <span class="mi">80</span><span class="p">,</span> <span class="mi">80</span><span class="p">)</span>
+<span class="n">protein2</span> <span class="o">=</span> <span class="mi">5</span> <span class="o">+</span> <span class="mf">1.8</span> <span class="o">*</span> <span class="n">dose</span> <span class="o">+</span> <span class="mf">0.2</span> <span class="o">*</span> <span class="n">age</span> <span class="o">+</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">80</span><span class="p">)</span>   <span class="c1"># age also matters</span>
+<span class="n">df2</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"dose"</span><span class="p">:</span> <span class="n">dose</span><span class="p">,</span> <span class="s2">"age"</span><span class="p">:</span> <span class="n">age</span><span class="p">,</span> <span class="s2">"protein"</span><span class="p">:</span> <span class="n">protein2</span><span class="p">})</span>
+<span class="n">fit2</span> <span class="o">=</span> <span class="n">smf</span><span class="o">.</span><span class="n">ols</span><span class="p">(</span><span class="s2">"protein ~ dose + age"</span><span class="p">,</span> <span class="n">data</span><span class="o">=</span><span class="n">df2</span><span class="p">)</span><span class="o">.</span><span class="n">fit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">fit2</span><span class="o">.</span><span class="n">summary</span><span class="p">()</span><span class="o">.</span><span class="n">tables</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+<span class="c1"># the dose coefficient is now "the dose effect, for patients of the same age"</span>
+</code></pre>
+<pre class="out">==============================================================================
+                 coef    std err          t      P&gt;|t|      [0.025      0.975]
+------------------------------------------------------------------------------
+Intercept      5.4750      1.568      3.492      0.001       2.353       8.597
+dose           1.8389      0.132     13.937      0.000       1.576       2.102
+age            0.1794      0.026      6.797      0.000       0.127       0.232
+==============================================================================</pre>
+<h2 id="the-leap-when-the-outcome-isnt-a-normal-number">The leap: when the outcome isn't a Normal number</h2>
+<p>Linear regression assumes <code>y</code> is a continuous Normal-ish quantity (primer S1). But biology throws other kinds of outcomes at you:</p>
+<ul>
+<li><strong>Yes/no</strong>: tumour or normal, responder or not. You can't fit a straight line to a 0/1 outcome.</li>
+<li><strong>Counts</strong>: reads per gene, mutations per sample. These are non-negative whole numbers with the variance behaviour of primer S1.</li>
+</ul>
+<p>The <strong>generalized linear model</strong> extends regression to all of these with one trick. You keep a linear predictor <code>a + b·x</code>, but you connect it to the outcome's <em>mean</em> through a <strong>link function</strong>, and you pick the outcome's distribution to match the data type. Three settings cover almost everything:</p>
+<table>
+<thead>
+<tr>
+<th>Outcome type</th>
+<th>Distribution</th>
+<th>Link</th>
+<th>Name you'll hear</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Continuous</td>
+<td>Normal</td>
+<td>identity</td>
+<td>linear regression</td>
+</tr>
+<tr>
+<td>Yes/no</td>
+<td>Binomial</td>
+<td>logit (log-odds)</td>
+<td>logistic regression</td>
+</tr>
+<tr>
+<td>Counts</td>
+<td>Poisson / Neg. binomial</td>
+<td>log</td>
+<td>Poisson / NB regression</td>
+</tr>
+</tbody>
+</table>
+<h2 id="logistic-regression-predicting-yesno">Logistic regression: predicting yes/no</h2>
+<p>For a 0/1 outcome you model the <strong>log-odds</strong> as linear in your predictors. The fitted model gives a probability between 0 and 1, and each coefficient, exponentiated, is an <strong>odds ratio</strong>. This is the workhorse of clinical prediction and a baseline classifier in machine learning (chapter 8).</p>
+<pre class="code"><code><span class="c1"># does a tumour-marker gene predict whether a sample is tumour (1) or normal (0)?</span>
+<span class="n">marker</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">100</span><span class="p">),</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="mf">1.3</span><span class="p">,</span> <span class="mi">100</span><span class="p">)])</span>   <span class="c1"># normal vs tumour</span>
+<span class="n">label</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">100</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="mi">100</span><span class="p">)])</span>
+<span class="n">dfl</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"marker"</span><span class="p">:</span> <span class="n">marker</span><span class="p">,</span> <span class="s2">"tumour"</span><span class="p">:</span> <span class="n">label</span><span class="p">})</span>
+<span class="n">logit</span> <span class="o">=</span> <span class="n">smf</span><span class="o">.</span><span class="n">logit</span><span class="p">(</span><span class="s2">"tumour ~ marker"</span><span class="p">,</span> <span class="n">data</span><span class="o">=</span><span class="n">dfl</span><span class="p">)</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">disp</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">logit</span><span class="o">.</span><span class="n">summary</span><span class="p">()</span><span class="o">.</span><span class="n">tables</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+<span class="n">odds_ratio</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="n">logit</span><span class="o">.</span><span class="n">params</span><span class="p">[</span><span class="s2">"marker"</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">odds ratio per unit of marker = </span><span class="si">{</span><span class="n">odds_ratio</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">  (&gt;1 means higher marker -&gt; more likely tumour)"</span><span class="p">)</span>
+
+<span class="n">fig</span><span class="p">,</span> <span class="n">ax</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">7</span><span class="p">,</span> <span class="mf">3.8</span><span class="p">))</span>
+<span class="n">xs</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="n">marker</span><span class="o">.</span><span class="n">min</span><span class="p">(),</span> <span class="n">marker</span><span class="o">.</span><span class="n">max</span><span class="p">(),</span> <span class="mi">100</span><span class="p">)</span>
+<span class="n">prob</span> <span class="o">=</span> <span class="n">logit</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"marker"</span><span class="p">:</span> <span class="n">xs</span><span class="p">}))</span>
+<span class="n">ax</span><span class="o">.</span><span class="n">scatter</span><span class="p">(</span><span class="n">marker</span><span class="p">,</span> <span class="n">label</span><span class="p">,</span> <span class="n">s</span><span class="o">=</span><span class="mi">15</span><span class="p">,</span> <span class="n">alpha</span><span class="o">=</span><span class="mf">0.4</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"#3a64c4"</span><span class="p">)</span>
+<span class="n">ax</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">xs</span><span class="p">,</span> <span class="n">prob</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"#c2416b"</span><span class="p">,</span> <span class="n">lw</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"P(tumour) from logistic fit"</span><span class="p">)</span>
+<span class="n">ax</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="s2">"marker gene level"</span><span class="p">);</span> <span class="n">ax</span><span class="o">.</span><span class="n">set_ylabel</span><span class="p">(</span><span class="s2">"tumour (0/1) / probability"</span><span class="p">);</span> <span class="n">ax</span><span class="o">.</span><span class="n">legend</span><span class="p">()</span>
+<span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s2">"Logistic regression: an S-curve for a yes/no outcome"</span><span class="p">)</span>
+<span class="n">save_fig</span><span class="p">(</span><span class="s2">"logistic"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+<span class="n">R</span><span class="p">[</span><span class="s2">"or"</span><span class="p">]</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">odds_ratio</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">"</span>
+</code></pre>
+<pre class="out">==============================================================================
+                 coef    std err          z      P&gt;|z|      [0.025      0.975]
+------------------------------------------------------------------------------
+Intercept     -7.3842      1.087     -6.791      0.000      -9.515      -5.253
+marker         2.1973      0.320      6.868      0.000       1.570       2.824
+==============================================================================
+
+odds ratio per unit of marker = 9.00  (&gt;1 means higher marker -&gt; more likely tumour)</pre>
+<figure><img src="images/logistic.png" alt="Figure S3-2. Logistic regression fits an S-shaped probability curve to a yes/no outcome instead of a straight line. As the marker rises, the predicted probability of &quot;tumour&quot; smoothly climbs toward 1. The slope becomes an odds ratio, here about one marker unit multiplies the odds of tumour by that factor." loading="lazy"><figcaption><b>Figure "S3"-2.</b> Figure S3-2. Logistic regression fits an S-shaped probability curve to a yes/no outcome instead of a straight line. As the marker rises, the predicted probability of "tumour" smoothly climbs toward 1. The slope becomes an odds ratio, here about one marker unit multiplies the odds of tumour by that factor.</figcaption></figure>
+
+<h2 id="count-regression-this-is-what-deseq2-does">Count regression: this is what DESeq2 does</h2>
+<p>Now the one that matters most for genomics. To ask "is this gene's count different between two conditions?", you fit a GLM to the counts with a <strong>log link</strong> and a <strong>negative-binomial</strong> distribution (primer S1, for the overdispersion). The model is
+$$\log(\text{mean count}) = a + b\cdot(\text{condition}).$$
+The coefficient <code>b</code> is the <strong>log fold-change</strong> between conditions, and its p-value is your differential-expression test. That's it. DESeq2 and edgeR fit exactly this model for every gene; their cleverness is in estimating the dispersion well with few replicates, but the core is a negative-binomial GLM you can run yourself.</p>
+<pre class="code"><code><span class="kn">import</span><span class="w"> </span><span class="nn">statsmodels.api</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sm</span>
+<span class="c1"># counts for ONE gene across 6 control and 6 treated samples (treated is ~2.5x higher)</span>
+<span class="n">counts</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">42</span><span class="p">,</span> <span class="mi">38</span><span class="p">,</span> <span class="mi">55</span><span class="p">,</span> <span class="mi">47</span><span class="p">,</span> <span class="mi">40</span><span class="p">,</span> <span class="mi">51</span><span class="p">,</span>      <span class="c1"># control</span>
+                   <span class="mi">120</span><span class="p">,</span> <span class="mi">98</span><span class="p">,</span> <span class="mi">135</span><span class="p">,</span> <span class="mi">110</span><span class="p">,</span> <span class="mi">128</span><span class="p">,</span> <span class="mi">102</span><span class="p">])</span> <span class="c1"># treated</span>
+<span class="n">condition</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">0</span><span class="p">]</span><span class="o">*</span><span class="mi">6</span> <span class="o">+</span> <span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">*</span><span class="mi">6</span><span class="p">)</span>              <span class="c1"># 0 = control, 1 = treated</span>
+<span class="n">design</span> <span class="o">=</span> <span class="n">sm</span><span class="o">.</span><span class="n">add_constant</span><span class="p">(</span><span class="n">condition</span><span class="p">)</span>              <span class="c1"># design matrix: intercept + condition column</span>
+
+<span class="c1"># negative-binomial GLM: the industry-standard model for a gene's counts</span>
+<span class="n">nb</span> <span class="o">=</span> <span class="n">sm</span><span class="o">.</span><span class="n">GLM</span><span class="p">(</span><span class="n">counts</span><span class="p">,</span> <span class="n">design</span><span class="p">,</span> <span class="n">family</span><span class="o">=</span><span class="n">sm</span><span class="o">.</span><span class="n">families</span><span class="o">.</span><span class="n">NegativeBinomial</span><span class="p">(</span><span class="n">alpha</span><span class="o">=</span><span class="mf">0.1</span><span class="p">))</span><span class="o">.</span><span class="n">fit</span><span class="p">()</span>
+<span class="n">log2fc</span> <span class="o">=</span> <span class="n">nb</span><span class="o">.</span><span class="n">params</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">log</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>                <span class="c1"># convert natural-log coefficient to log2 fold-change</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">nb</span><span class="o">.</span><span class="n">summary</span><span class="p">()</span><span class="o">.</span><span class="n">tables</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">log2 fold-change (treated vs control) = </span><span class="si">{</span><span class="n">log2fc</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">  -&gt; </span><span class="si">{</span><span class="mi">2</span><span class="o">**</span><span class="n">log2fc</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2">x higher"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"p-value for the difference = </span><span class="si">{</span><span class="n">nb</span><span class="o">.</span><span class="n">pvalues</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="si">:</span><span class="s2">.2e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="n">R</span><span class="p">[</span><span class="s2">"l2fc"</span><span class="p">]</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">log2fc</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">"</span><span class="p">;</span> <span class="n">R</span><span class="p">[</span><span class="s2">"fold"</span><span class="p">]</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="mi">2</span><span class="o">**</span><span class="n">log2fc</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2">"</span>
+</code></pre>
+<pre class="out">==============================================================================
+                 coef    std err          z      P&gt;|z|      [0.025      0.975]
+------------------------------------------------------------------------------
+const          3.8177      0.143     26.776      0.000       3.538       4.097
+x1             0.9316      0.196      4.751      0.000       0.547       1.316
+==============================================================================
+
+log2 fold-change (treated vs control) = 1.34  -&gt; 2.5x higher
+p-value for the difference = 2.02e-06</pre>
+<p>The GLM reports the treated group is about 2.5× higher (log2 fold-change 1.34) with a small p-value. Run this for every gene, apply the Benjamini-Hochberg correction from primer S2, and you've built the core of a differential-expression pipeline, which is exactly what chapter 6 does on real tumours.</p>
+<h2 id="survival-is-a-glm-shaped-model-too">Survival is a GLM-shaped model too</h2>
+<p>Chapter 21's <strong>Cox model</strong> fits the same mould: a linear predictor <code>b·x</code> connected to the <strong>hazard</strong> (instantaneous risk of death). Its coefficient, exponentiated, is a <strong>hazard ratio</strong>, the direct analogue of the odds ratio and the fold-change. Different outcome (time-to-event), same machinery: a linear combination of predictors, a link to the quantity of interest, coefficients fit by maximum likelihood and read off a table with p-values and confidence intervals.</p>
+<div class="box idea">
+<p class="lab">The real idea</p>
+<p>Here's the whole point in one breath. Pick a distribution for your outcome (primer S1), connect its mean to a line <code>a + b·x</code> through a link function, and fit by maximum likelihood. Change the distribution and link, and the <em>same</em> framework becomes a t-test, linear regression, logistic classification, count/differential-expression testing, or survival analysis. Once you see that, you stop memorising separate recipes and start choosing the two settings, distribution and link, that match your data. That's what a statistician is doing when they "fit a model".</p>
+</div>
+<h2 id="reading-any-regression-table">Reading any regression table</h2>
+<p>Every model above prints the same kind of table, and reading it is a real job skill:</p>
+<ul>
+<li><strong>coef</strong>: the estimated effect. For linear it's "change in y per unit x"; for logistic, exponentiate for an odds ratio; for count GLM, it's a log fold-change; for Cox, exponentiate for a hazard ratio.</li>
+<li><strong>std err</strong>: how uncertain that estimate is.</li>
+<li><strong>P&gt;|z|</strong>: the p-value, is this effect different from zero? (Apply S2's multiple-testing correction when you have many.)</li>
+<li><strong>[0.025  0.975]</strong>: the 95% confidence interval. If it excludes zero (or 1 after exponentiating), the effect is "significant". The width tells you how precise it is, which matters as much as the point estimate.</li>
+</ul>
+<h2 id="summary">Summary</h2>
+<table>
+<thead>
+<tr>
+<th>Idea</th>
+<th>One line</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Linear regression</td>
+<td>fit y = a + b·x; slope = effect per unit</td>
+</tr>
+<tr>
+<td>Multiple regression</td>
+<td>each coefficient is an effect "holding others fixed"</td>
+</tr>
+<tr>
+<td>GLM</td>
+<td>linear predictor + link function + a distribution for y</td>
+</tr>
+<tr>
+<td>Logistic regression</td>
+<td>yes/no outcome; coefficient → odds ratio</td>
+</tr>
+<tr>
+<td>Count (NB) regression</td>
+<td>counts; coefficient → log fold-change; the DESeq2 core</td>
+</tr>
+<tr>
+<td>Cox model</td>
+<td>survival; coefficient → hazard ratio</td>
+</tr>
+<tr>
+<td>Reading the table</td>
+<td>coef, std err, p-value, confidence interval</td>
+</tr>
+</tbody>
+</table>
+<div class="box check">
+<p class="lab">Check yourself</p>
+<ol>
+<li>In <code>y = a + b·x</code>, what does the slope <code>b</code> tell you? <em>(How much y changes per one-unit increase in x.)</em></li>
+<li>What does putting <code>age</code> into a regression alongside <code>dose</code> let you say about the dose coefficient? <em>(It's the dose effect for patients of the same age, i.e. controlling for age.)</em></li>
+<li>What two choices turn plain regression into a GLM for your data type? <em>(The distribution of the outcome and the link function.)</em></li>
+<li>In a negative-binomial GLM of gene counts, what is the condition coefficient (after converting)? <em>(The log fold-change between conditions; its p-value is the DE test.)</em></li>
+<li>A logistic coefficient exponentiates to 3.0. A Cox coefficient exponentiates to 0.5. Interpret each. <em>(Odds of the outcome triple per unit; hazard of death halves per unit.)</em></li>
+</ol>
+</div>
+<div class="box exercise">
+<p class="lab">Try it</p>
+<p>Build a mini differential-expression test. (a) Simulate counts for 300 genes across 5 control and 5 treated samples, where 30 genes are truly up in treated and the rest are unchanged, all overdispersed (use a negative binomial, primer S1). (b) For each gene, fit a negative-binomial GLM with <code>statsmodels</code> and pull out the condition p-value and log2 fold-change. (c) Correct the p-values with Benjamini-Hochberg (primer S2) and call hits at FDR &lt; 0.05. (d) Report how many of your 30 true genes you found and how many false hits you made, and compare against just using a t-test on the raw counts. Which is better, and why?</p>
+</div>
+<details><summary>Solution sketch</summary>
+<pre class="code"><code><span class="kn">from</span><span class="w"> </span><span class="nn">statsmodels.stats.multitest</span><span class="w"> </span><span class="kn">import</span> <span class="n">multipletests</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">scipy</span><span class="w"> </span><span class="kn">import</span> <span class="n">stats</span> <span class="k">as</span> <span class="n">st</span>
+<span class="n">n_genes</span><span class="p">,</span> <span class="n">n_rep</span> <span class="o">=</span> <span class="mi">300</span><span class="p">,</span> <span class="mi">5</span>
+<span class="n">cond</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">0</span><span class="p">]</span><span class="o">*</span><span class="n">n_rep</span> <span class="o">+</span> <span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">*</span><span class="n">n_rep</span><span class="p">);</span> <span class="n">design</span> <span class="o">=</span> <span class="n">sm</span><span class="o">.</span><span class="n">add_constant</span><span class="p">(</span><span class="n">cond</span><span class="p">)</span>
+<span class="n">base</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">uniform</span><span class="p">(</span><span class="mi">20</span><span class="p">,</span> <span class="mi">200</span><span class="p">,</span> <span class="n">n_genes</span><span class="p">)</span>
+<span class="n">true_up</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_genes</span><span class="p">,</span> <span class="nb">bool</span><span class="p">);</span> <span class="n">true_up</span><span class="p">[:</span><span class="mi">30</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">nb_counts</span><span class="p">(</span><span class="n">mu</span><span class="p">,</span> <span class="n">phi</span><span class="o">=</span><span class="mf">0.2</span><span class="p">,</span> <span class="n">size</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
+    <span class="n">r</span> <span class="o">=</span> <span class="mi">1</span><span class="o">/</span><span class="n">phi</span><span class="p">;</span> <span class="k">return</span> <span class="n">rng</span><span class="o">.</span><span class="n">negative_binomial</span><span class="p">(</span><span class="n">r</span><span class="p">,</span> <span class="n">r</span><span class="o">/</span><span class="p">(</span><span class="n">r</span><span class="o">+</span><span class="n">mu</span><span class="p">),</span> <span class="n">size</span><span class="p">)</span>
+<span class="n">pvals</span><span class="p">,</span> <span class="n">l2fcs</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+<span class="k">for</span> <span class="n">g</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_genes</span><span class="p">):</span>
+    <span class="n">mu_ctrl</span> <span class="o">=</span> <span class="n">base</span><span class="p">[</span><span class="n">g</span><span class="p">];</span> <span class="n">mu_trt</span> <span class="o">=</span> <span class="n">base</span><span class="p">[</span><span class="n">g</span><span class="p">]</span> <span class="o">*</span> <span class="p">(</span><span class="mf">3.0</span> <span class="k">if</span> <span class="n">true_up</span><span class="p">[</span><span class="n">g</span><span class="p">]</span> <span class="k">else</span> <span class="mf">1.0</span><span class="p">)</span>
+    <span class="n">c</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">nb_counts</span><span class="p">(</span><span class="n">mu_ctrl</span><span class="p">,</span> <span class="n">size</span><span class="o">=</span><span class="n">n_rep</span><span class="p">),</span> <span class="n">nb_counts</span><span class="p">(</span><span class="n">mu_trt</span><span class="p">,</span> <span class="n">size</span><span class="o">=</span><span class="n">n_rep</span><span class="p">)])</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">m</span> <span class="o">=</span> <span class="n">sm</span><span class="o">.</span><span class="n">GLM</span><span class="p">(</span><span class="n">c</span><span class="p">,</span> <span class="n">design</span><span class="p">,</span> <span class="n">family</span><span class="o">=</span><span class="n">sm</span><span class="o">.</span><span class="n">families</span><span class="o">.</span><span class="n">NegativeBinomial</span><span class="p">(</span><span class="n">alpha</span><span class="o">=</span><span class="mf">0.2</span><span class="p">))</span><span class="o">.</span><span class="n">fit</span><span class="p">()</span>
+        <span class="n">pvals</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">pvalues</span><span class="p">[</span><span class="mi">1</span><span class="p">]);</span> <span class="n">l2fcs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">params</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">/</span><span class="n">np</span><span class="o">.</span><span class="n">log</span><span class="p">(</span><span class="mi">2</span><span class="p">))</span>
+    <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+        <span class="n">pvals</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="mf">1.0</span><span class="p">);</span> <span class="n">l2fcs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="mf">0.0</span><span class="p">)</span>
+<span class="n">hits</span> <span class="o">=</span> <span class="n">multipletests</span><span class="p">(</span><span class="n">pvals</span><span class="p">,</span> <span class="mf">0.05</span><span class="p">,</span> <span class="s2">"fdr_bh"</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"NB-GLM: found </span><span class="si">{</span><span class="p">(</span><span class="n">hits</span><span class="w"> </span><span class="o">&amp;</span><span class="w"> </span><span class="n">true_up</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s2">/30 true, </span><span class="si">{</span><span class="p">(</span><span class="n">hits</span><span class="w"> </span><span class="o">&amp;</span><span class="w"> </span><span class="o">~</span><span class="n">true_up</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s2"> false"</span><span class="p">)</span>
+</code></pre>
+<pre class="out">NB-GLM: found 27/30 true, 0 false</pre>
+<p>The negative-binomial GLM finds most of the 30 true genes with few false positives, because it models the count distribution correctly and the coefficient p-value is a proper test. A t-test on the raw counts does worse: it assumes Normal data and equal spread, so it both misses real genes (the counts are skewed) and flags noise as significant (it underestimates the variance of big-count genes). This is the concrete reason the field standardised on count-based GLMs, and the whole point of this primer: match the model to the data, and the same regression machinery that fit a line now does genomics-grade differential expression.</p>
+</details>
+    <nav class="pager">
+      <a class="prev" href="../s2-significance/index.html"><small>Previous</small>S2 · Significance and p-values</a>
+      <a class="next" href="../../bioinformatics/01-sequences/index.html"><small>Next</small>On to Part 1 · Bioinformatics</a>
+    </nav>
+  </main>
+</div>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/guide.js"></script>
+</body>
+</html>

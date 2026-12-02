@@ -24,6 +24,16 @@ No biology assumed. From atoms and cells to DNA, proteins, genetics, the immune 
 | P12 | [Cancer biology](prereq/12-cancer/) | Oncogenes, tumour suppressors, the hallmarks of cancer, tumour evolution and how cancer is treated. |
 | P13 | [How drugs work](prereq/13-pharmacology/) | Targets, binding, dose–response, potency and selectivity, ADME, and the drug-discovery pipeline. |
 
+## Primers · Maths & stats you'll actually use
+
+Short, friendly background chapters. Read the ones a chapter asks for before you start it, so the statistics and maths feel obvious instead of mysterious. Built around the tools real computational biologists use.
+
+| # | Chapter | What you learn |
+|---|---|---|
+| S1 | [Probability for counts: Binomial, Poisson, Negative Binomial](primers/s1-count-distributions/) | Why biological count data (reads, mutations, molecules) is random, and the three distributions that describe it, ending with the negative binomial that RNA-seq lives on. |
+| S2 | [Significance: t-tests, p-values and the multiple-testing trap](primers/s2-significance/) | What a p-value really means, how a t-test is built, and why testing 20,000 genes at once needs false-discovery-rate control (Benjamini-Hochberg). |
+| S3 | [Regression and the GLM: the engine under DESeq2, logistic models and Cox](primers/s3-regression-glm/) | Linear regression, then the generalized linear model idea (link functions) that unifies differential expression, logistic classification and survival into one framework. |
+
 ## Part 1 · Bioinformatics
 
 Biological sequences as data: reading genomes, aligning sequences, building evolutionary trees, assembling genomes and finding variants, all from scratch on real data.

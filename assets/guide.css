@@ -82,6 +82,9 @@ pre.code:hover .copy,.copy:focus{opacity:1}
 .box.trap{background:var(--trap);border-color:var(--trap-l)}.box.trap>.lab{color:var(--trap-l)}
 .box.tip,.box.check{background:var(--tip);border-color:var(--tip-l)}.box.tip>.lab,.box.check>.lab{color:var(--tip-l)}
 .box.exercise{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--accent)}.box.exercise>.lab{color:var(--accent)}
+.box.prereq{background:var(--quant);border-color:var(--quant-l);border-left-width:5px}.box.prereq>.lab{color:var(--quant-l)}
+.box.prereq ul{margin:.3rem 0 .2rem}.box.prereq li{margin:.25rem 0}
+.box.tools{background:var(--idea);border-color:var(--idea-l)}.box.tools>.lab{color:var(--idea-l)}
 details{border:1px solid var(--line);border-radius:10px;background:var(--surface);margin:.8rem 0;padding:0 14px}
 details>summary{cursor:pointer;font-family:var(--sans);font-weight:600;padding:10px 0}
 /* figures and playground */
