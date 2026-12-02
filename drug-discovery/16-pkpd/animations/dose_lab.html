@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dosing Lab</title><link rel="stylesheet" href="../../../assets/pg.css"></head><body>
+<div class="ctl" id="ctl"></div>
+<div class="row"><label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="load"> use a loading dose (first dose ×2.5)</label></div>
+<svg id="sv" viewBox="0 0 720 340" role="img" aria-label="Concentration over time"></svg>
+<div class="read" style="margin:8px 0">
+  <span class="stat">steady-state peak <b id="pk">—</b></span>
+  <span class="stat">steady-state trough <b id="tr">—</b></span>
+  <span class="stat" id="verdict"></span>
+</div>
+<div class="msg" id="msg">Green band is the <b>therapeutic window</b> (effective but safe). Slide the dose and interval so the sawtooth curve settles <b>inside the band</b>. Then cut the half-life and watch the troughs sink below it, the problem a slow-release pill or a shorter interval solves.</div>
+<script src="../../../assets/pg.js"></script>
+<script>
+const {$, s, slider, plot} = PG;
+const Vd = 35, F = 1, MEC = 4, MTC = 14;
+
+function rk4(dose, tau, ka, ke, loading, tEnd) {
+  const dt = 0.05, n = Math.round(tEnd / dt);
+  const nDoses = Math.floor(tEnd / tau) + 1;
+  const doseStep = {};
+  for (let i = 0; i < nDoses; i++) doseStep[Math.round(i * tau / dt)] = (i === 0 && loading) ? dose * 2.5 : dose;
+  let a = 0, c = 0; const ts = [], cs = [];
+  const fa = (a) => -ka * a, fc = (a, c) => ka * a / Vd - ke * c;
+  for (let i = 0; i < n; i++) {
+    if (doseStep[i] != null) a += F * doseStep[i];
+    ts.push(i * dt); cs.push(c);
+    const k1a = fa(a), k1c = fc(a, c);
+    const k2a = fa(a + dt/2*k1a), k2c = fc(a + dt/2*k1a, c + dt/2*k1c);
+    const k3a = fa(a + dt/2*k2a), k3c = fc(a + dt/2*k2a, c + dt/2*k2c);
+    const k4a = fa(a + dt*k3a), k4c = fc(a + dt*k3a, c + dt*k3c);
+    a += dt/6*(k1a + 2*k2a + 2*k3a + k4a);
+    c += dt/6*(k1c + 2*k2c + 2*k3c + k4c);
+  }
+  return { ts, cs };
+}
+
+const ctls = {
+  dose: slider("dose (mg)", 100, 1500, 50, 450, v => v + " mg", draw),
+  tau:  slider("interval between doses (h)", 4, 24, 2, 12, v => "every " + v + " h", draw),
+  t12:  slider("half-life (h)", 2, 24, 1, 5.8, v => v + " h", draw),
+  ka:   slider("absorption rate k_a (1/h)", 0.2, 2.0, 0.1, 1.1, v => v.toFixed(1), draw),
+};
+Object.values(ctls).forEach(c => $("ctl").append(c.el));
+$("load").addEventListener("change", draw);
+
+function draw() {
+  const dose = ctls.dose.value, tau = ctls.tau.value, ke = Math.log(2) / ctls.t12.value, ka = ctls.ka.value;
+  const loading = $("load").checked;
+  const tEnd = Math.max(120, 12 * tau);
+  const { ts, cs } = rk4(dose, tau, ka, ke, loading, tEnd);
+  const svg = $("sv");
+  const map = plot(svg, [{ xs: ts, ys: cs, color: "var(--accent)", width: 2 }], {
+    W: 720, H: 340, xmin: 0, xmax: tEnd, ymin: 0, ymax: Math.max(MTC * 1.25, Math.max(...cs) * 1.1),
+    xlabel: "time (hours)", ylabel: "concentration (mg/L)", xticks: 8
+  });
+  // therapeutic window band (horizontal), inserted behind the curve
+  const band = s("rect", { x: map.X(0), y: map.Y(MTC), width: map.X(tEnd) - map.X(0),
+    height: map.Y(MEC) - map.Y(MTC), fill: "var(--ok)", opacity: 0.14 });
+  const l1 = s("line", { x1: map.X(0), x2: map.X(tEnd), y1: map.Y(MTC), y2: map.Y(MTC), stroke: "var(--bad)", "stroke-dasharray": "4 3" });
+  const l2 = s("line", { x1: map.X(0), x2: map.X(tEnd), y1: map.Y(MEC), y2: map.Y(MEC), stroke: "var(--accent2)", "stroke-dasharray": "4 3" });
+  svg.insertBefore(band, svg.firstChild);
+  svg.append(l1, l2,
+    s("text", { x: map.X(tEnd) - 4, y: map.Y(MTC) - 4, class: "tx", "text-anchor": "end" }, "toxic"),
+    s("text", { x: map.X(tEnd) - 4, y: map.Y(MEC) + 12, class: "tx", "text-anchor": "end" }, "ineffective"));
+  // steady-state peak/trough from the last third
+  const late = cs.slice(Math.floor(cs.length * 0.66));
+  const pk = Math.max(...late), tr = Math.min(...late);
+  $("pk").textContent = pk.toFixed(1); $("tr").textContent = tr.toFixed(1);
+  const v = $("verdict");
+  if (pk > MTC) v.innerHTML = "<b style='color:var(--bad)'>peaks are toxic</b>";
+  else if (tr < MEC) v.innerHTML = "<b style='color:var(--bad)'>troughs fall below effective</b>";
+  else v.innerHTML = "<b style='color:var(--ok)'>stays in the window ✓</b>";
+}
+draw();
+</script>
+</body></html>

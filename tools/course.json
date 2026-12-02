@@ -250,7 +250,7 @@
      "n": "16",
      "title": "Pharmacokinetics and dosing",
      "path": "drug-discovery/16-pkpd/",
-     "ready": false,
+     "ready": true,
      "kind": "Project",
      "desc": "Compartment models, half-life, dosing regimens and dose–response, as differential equations."
     }
