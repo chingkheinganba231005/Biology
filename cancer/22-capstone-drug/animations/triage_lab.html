@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Triage Funnel</title><link rel="stylesheet" href="../../../assets/pg.css"></head><body>
+<div class="ctl" id="ctl"></div>
+<svg id="sv" viewBox="0 0 700 300" role="img" aria-label="Triage funnel"></svg>
+<div class="read" style="margin:8px 0">
+  <span class="stat">shortlist size <b id="n">—</b></span>
+  <span class="stat">truly active <b id="act">—</b></span>
+  <span class="stat" id="verdict"></span>
+</div>
+<div class="msg">The real triage funnel from the chapter, live on the screened molecules. Drag the filters: <b>potency</b> (keep the predicted-best fraction), <b>drug-likeness</b> (minimum QED), and <b>absorption</b> (strict or loose). Strict filters give a cleaner shortlist with a higher true-active rate but fewer molecules, loose filters give more candidates at a lower hit rate. There is no free lunch; the right setting depends on whether you want a confident narrow bet or broad coverage.</div>
+<script src="triage.js"></script>
+<script src="../../../assets/pg.js"></script>
+<script>
+const {$, s, slider} = PG;
+const stages = ["full library", "predicted potent", "+ drug-like (Ro5-ish)", "+ absorption", "+ QED filter"];
+const colors = ["#cdbdf0", "#9f7fd6", "#7a57b8", "#5b3a8c", "#3f2470"];
+
+const ctls = {
+  pot: slider("keep top potency fraction", 0.05, 1, 0.05, 0.25, v => (100 * v).toFixed(0) + "%", draw),
+  qed: slider("minimum drug-likeness (QED)", 0, 0.8, 0.05, 0.5, v => v.toFixed(2), draw),
+};
+Object.values(ctls).forEach(c => $("ctl").append(c.el));
+const absBox = PG.h("label", { style: "flex-direction:row;align-items:center;gap:6px" },
+  PG.h("input", { type: "checkbox", id: "abs", checked: true }), " require good absorption (TPSA≤140, few rotatable bonds)");
+$("ctl").append(absBox);
+$("abs").addEventListener("change", draw);
+
+function quantile(arr, q) { const a = [...arr].sort((x, y) => x - y); return a[Math.floor(q * (a.length - 1))]; }
+
+function draw() {
+  const abs = $("abs").checked;
+  const pots = TRIAGE.map(d => d.pred_pIC50);
+  const cut = quantile(pots, 1 - ctls.pot.value);
+  const s1 = TRIAGE;
+  const s2 = s1.filter(d => d.pred_pIC50 >= cut);
+  const s3 = s2.filter(d => d.MW <= 500 && d.logP <= 5 && d.HBD <= 5 && d.HBA <= 10);
+  const s4 = abs ? s3.filter(d => d.TPSA <= 140 && d.RotB <= 10) : s3;
+  const s5 = s4.filter(d => d.QED >= ctls.qed.value);
+  const sets = [s1, s2, s3, s4, s5], counts = sets.map(x => x.length);
+  const svg = $("sv"), W = 700, H = 300, L = 150, maxc = counts[0];
+  const parts = [];
+  counts.forEach((c, i) => {
+    const w = (W - L - 40) * c / maxc, y = 20 + i * 54;
+    parts.push(s("rect", { x: L, y, width: Math.max(2, w), height: 38, fill: colors[i], rx: 4 }));
+    parts.push(s("text", { x: L - 8, y: y + 24, class: "tx", "text-anchor": "end", fill: "var(--ink)" }, stages[i]));
+    parts.push(s("text", { x: L + Math.max(2, w) + 8, y: y + 24, class: "tx" }, c));
+  });
+  svg.replaceChildren(...parts);
+  const final = s5;
+  const act = final.length ? final.filter(d => d.active).length / final.length : 0;
+  $("n").textContent = final.length;
+  $("act").textContent = (100 * act).toFixed(0) + "%";
+  const v = $("verdict");
+  if (final.length === 0) v.innerHTML = "<b style='color:var(--bad)'>empty — filters too strict</b>";
+  else if (act > 0.7) v.innerHTML = "<b style='color:var(--ok)'>high-confidence shortlist</b>";
+  else if (final.length > 40) v.innerHTML = "<b style='color:var(--c)'>broad / diverse shortlist</b>";
+  else v.innerHTML = "balanced shortlist";
+}
+draw();
+</script>
+</body></html>

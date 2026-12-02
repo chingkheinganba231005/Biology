@@ -310,7 +310,7 @@
      "n": "22",
      "title": "Capstone: a drug-discovery campaign",
      "path": "cancer/22-capstone-drug/",
-     "ready": false,
+     "ready": true,
      "kind": "Capstone",
      "desc": "From a cancer target to ranked candidate molecules: data, models, screening, filtering and a report."
     },

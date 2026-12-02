@@ -79,7 +79,7 @@ Real cancer genomics and clinical data, then end-to-end projects that use the wh
 |---|---|---|
 | 20 | [Cancer genomics and mutational signatures](cancer/20-cancer-genomics/) | Driver genes, mutation spectra and signature extraction with non-negative matrix factorisation. |
 | 21 | [Survival analysis](cancer/21-survival/) | Kaplan–Meier curves, log-rank tests and Cox models on real patient cohorts. |
-| 22 | Capstone: a drug-discovery campaign *(coming)* | From a cancer target to ranked candidate molecules: data, models, screening, filtering and a report. |
+| 22 | [Capstone: a drug-discovery campaign](cancer/22-capstone-drug/) | From a cancer target to ranked candidate molecules: data, models, screening, filtering and a report. |
 | 23 | Capstone: a precision-oncology analysis *(coming)* | From a tumour cohort's mutations and expression to subtypes, biomarkers and outcomes. |
 
 ## Running the notebooks
