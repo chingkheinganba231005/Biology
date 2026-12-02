@@ -68,7 +68,7 @@ Cells and tissues as dynamical systems: gene circuits, noise, and the evolution 
 | # | Chapter | What you learn |
 |---|---|---|
 | 17 | [Gene circuits as dynamical systems](systems/17-gene-circuits/) | Differential equations for gene expression: switches, oscillators and feedback. |
-| 18 | Noise and stochastic simulation *(coming)* | Why identical cells differ: the Gillespie algorithm and bursting gene expression. |
+| 18 | [Noise and stochastic simulation](systems/18-stochastic/) | Why identical cells differ: the Gillespie algorithm and bursting gene expression. |
 | 19 | Tumour growth and cancer evolution *(coming)* | Growth laws, agent-based tumours, clonal evolution and how drug resistance emerges. |
 
 ## Part 5 · Cancer research and capstones

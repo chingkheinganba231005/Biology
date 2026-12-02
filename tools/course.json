@@ -272,7 +272,7 @@
      "n": "18",
      "title": "Noise and stochastic simulation",
      "path": "systems/18-stochastic/",
-     "ready": false,
+     "ready": true,
      "kind": "Project",
      "desc": "Why identical cells differ: the Gillespie algorithm and bursting gene expression."
     },

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Noise Lab</title><link rel="stylesheet" href="../../../assets/pg.css"></head><body>
+<div class="ctl" id="ctl"></div>
+<div class="row"><label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="burst"> bursty promoter (flickers on/off)</label>
+  <button id="re" type="button">New random cell</button></div>
+<svg id="traj" viewBox="0 0 700 240" role="img" aria-label="Molecule count over time"></svg>
+<svg id="hist" viewBox="0 0 700 240" role="img" aria-label="Distribution of counts"></svg>
+<div class="read" style="margin:8px 0">
+  <span class="stat">mean <b id="mn">—</b></span>
+  <span class="stat">noise (CV) <b id="cv">—</b></span>
+  <span class="stat">Fano factor <b id="fa">—</b></span>
+  <span class="stat" id="verdict"></span>
+</div>
+<div class="msg">Top: one cell's molecule count as a jagged staircase of individual birth and death events. Bottom: the distribution over time, with the <b>Poisson</b> prediction (pink). Lower the production rate to shrink the mean and watch the <i>relative</i> noise grow. Tick <b>bursty promoter</b> to see the distribution balloon past Poisson (Fano ≫ 1), what most real genes actually do.</div>
+<script src="../../../assets/pg.js"></script>
+<script>
+const {$, s, slider, plot, rng, css} = PG;
+let R = rng(7);
+
+function poissonPmf(k, lam) { // for small/moderate lam
+  let logp = -lam + k * Math.log(lam); let lf = 0; for (let i = 2; i <= k; i++) lf += Math.log(i);
+  return Math.exp(logp - lf);
+}
+function simBirthDeath(k, g, tmax, trajCap) {
+  let n = 0, t = 0; const tts = [0], nns = [0]; const grid0 = 8, samples = [];
+  let gi = 0; const gstep = 0.4, gstart = grid0;
+  while (t < tmax) {
+    const a0 = k + g * n; t += -Math.log(R()) / a0;
+    if (R() * a0 < k) n++; else n = Math.max(0, n - 1);
+    if (t < trajCap) { tts.push(t); nns.push(n); }
+    while (gstart + samples.length * gstep <= t && gstart + samples.length * gstep < tmax) samples.push(n);
+  }
+  return { tts, nns, samples };
+}
+function simBurst(kon, koff, ktx, gm, tmax, trajCap) {
+  let gene = 0, m = 0, t = 0; const tts = [0], nns = [0]; const samples = []; const gstep = 0.4, gstart = 15;
+  while (t < tmax) {
+    const a = [kon * (1 - gene), koff * gene, ktx * gene, gm * m]; const a0 = a[0] + a[1] + a[2] + a[3];
+    t += -Math.log(R()) / a0;
+    let r = R() * a0, idx = 0, c = a[0]; while (r > c && idx < 3) { idx++; c += a[idx]; }
+    if (idx === 0) gene = 1; else if (idx === 1) gene = 0; else if (idx === 2) m++; else m = Math.max(0, m - 1);
+    if (t < trajCap) { tts.push(t); nns.push(m); }
+    while (gstart + samples.length * gstep <= t && gstart + samples.length * gstep < tmax) samples.push(m);
+  }
+  return { tts, nns, samples };
+}
+
+const ctls = {
+  k: slider("production rate k", 2, 60, 1, 20, v => v.toFixed(0), draw),
+  g: slider("degradation rate γ", 0.4, 2, 0.1, 1, v => v.toFixed(1), draw),
+};
+Object.values(ctls).forEach(c => $("ctl").append(c.el));
+$("burst").addEventListener("change", draw);
+$("re").addEventListener("click", () => { R = rng((Math.random() * 1e6) | 0); draw(); });
+
+function draw() {
+  const bursty = $("burst").checked;
+  let res;
+  if (bursty) res = simBurst(0.6, 3.0, ctls.k.value * 2, ctls.g.value, 520, 40);
+  else res = simBirthDeath(ctls.k.value, ctls.g.value, 520, 14);
+  // trajectory (as a step path)
+  plot($("traj"), [{ xs: res.tts, ys: res.nns, color: "var(--accent)", width: 1.3 }],
+    { W: 700, H: 240, xmin: 0, ymin: 0, xlabel: "time", ylabel: bursty ? "mRNA count" : "protein count" });
+  // histogram
+  const sm = res.samples; const mean = sm.reduce((a, b) => a + b, 0) / sm.length;
+  const varr = sm.reduce((a, b) => a + (b - mean) ** 2, 0) / sm.length;
+  const hi = Math.max(...sm);
+  const counts = new Array(hi + 1).fill(0); sm.forEach(v => counts[v]++);
+  const xs = counts.map((_, i) => i), ys = counts.map(c => c / sm.length);
+  const svg = $("hist");
+  const map = plot(svg, [{ xs, ys, color: "var(--accent)", width: 2 }],
+    { W: 700, H: 240, xmin: 0, xmax: hi + 1, ymin: 0, xlabel: bursty ? "mRNA count" : "protein count", ylabel: "probability" });
+  // bars
+  const barW = Math.max(2, (map.X(1) - map.X(0)) * 0.8);
+  xs.forEach(i => { if (ys[i] > 0) svg.insertBefore(s("rect", { x: map.X(i) - barW / 2, y: map.Y(ys[i]), width: barW, height: map.Y(0) - map.Y(ys[i]), fill: "var(--accent)", opacity: 0.55 }), svg.firstChild); });
+  // Poisson overlay for non-bursty
+  if (!bursty) {
+    const px = [], py = [];
+    for (let kk = 0; kk <= hi + 1; kk++) { px.push(kk); py.push(poissonPmf(kk, mean)); }
+    svg.append(s("path", { d: px.map((x, i) => (i ? "L" : "M") + map.X(x).toFixed(1) + " " + map.Y(py[i]).toFixed(1)).join(""), fill: "none", stroke: "var(--accent2)", "stroke-width": 2 }));
+    svg.append(s("text", { x: map.X(hi) , y: map.Y(Math.max(...py)) - 4, class: "tx", "text-anchor": "end", fill: "var(--accent2)" }, "Poisson"));
+  }
+  $("mn").textContent = mean.toFixed(1);
+  $("cv").textContent = (100 * Math.sqrt(varr) / mean).toFixed(0) + "%";
+  $("fa").textContent = (varr / mean).toFixed(2);
+  $("verdict").innerHTML = (varr / mean) > 1.6 ? "<b style='color:var(--bad)'>bursty — far noisier than Poisson</b>"
+    : "<b style='color:var(--ok)'>near Poisson floor</b>";
+}
+draw();
+</script>
+</body></html>
