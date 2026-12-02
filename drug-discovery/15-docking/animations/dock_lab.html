@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Docking Lab</title><link rel="stylesheet" href="../../../assets/pg.css">
+<style>
+  canvas{width:100%;max-width:620px;height:auto;display:block;border:1px solid var(--line);border-radius:10px;background:var(--surface);touch-action:none;cursor:grab}
+  canvas.grab{cursor:grabbing}
+  .read{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+  .read .stat b{font-size:15px}
+</style></head><body>
+<div class="row">
+  <button id="auto" class="pri" type="button">▶ Auto-dock</button>
+  <button id="reset" type="button">Reset ligand</button>
+</div>
+<div class="ctl" id="ctl"></div>
+<canvas id="cv" width="620" height="420" aria-label="Interactive 2D docking"></canvas>
+<div class="read">
+  <span class="stat">score <b id="sc">—</b></span>
+  <span class="stat">van der Waals <b id="vdw">—</b></span>
+  <span class="stat">electrostatic <b id="ele">—</b></span>
+  <span class="stat" id="verdict"></span>
+</div>
+<div class="msg" id="msg">Drag the purple molecule into the bowl and spin it with the slider. The score is the same physics the chapter computes: a low (very negative) score means a snug fit with no clashes. The pink tip is positively charged and wants to sit near the red hot-spot at the back of the pocket. Press <b>Auto-dock</b> to watch a random-restart search slide it into the funnel.</div>
+<script src="../../../assets/pg.js"></script>
+<script>
+const {$, slider, css} = PG;
+const cv = $("cv"), ctx = cv.getContext("2d");
+const W = cv.width, H = cv.height;
+
+// ---- world <-> screen ----
+const wx0 = -2.2, wx1 = 4.2, wy0 = -3.1, wy1 = 3.1;
+const SX = (x) => (x - wx0) / (wx1 - wx0) * W;
+const SY = (y) => H - (y - wy0) / (wy1 - wy0) * H;
+const WX = (px) => wx0 + px / W * (wx1 - wx0);
+const WY = (py) => wy0 + (H - py) / H * (wy1 - wy0);
+
+// ---- receptor (same as the chapter) ----
+const rec = [], recq = [];
+const N = 15;
+for (let i = 0; i < N; i++) {
+  const a = Math.PI * 0.42 + (Math.PI * 1.58 - Math.PI * 0.42) * i / (N - 1);
+  rec.push([2.3 * Math.cos(a) - 1.4, 2.3 * Math.sin(a)]);
+  recq.push((i === 6 || i === 7 || i === 8) ? -0.7 : 0);
+}
+const lig0 = [[0, 0], [0.85, 0.35], [1.7, 0], [0.85, -0.5]];
+const ligq = [0.9, 0, 0, 0];
+let pose = { tx: 2.6, ty: 1.8, th: Math.PI };   // start outside, pointing in
+
+function transform(p) {
+  const c = Math.cos(p.th), s = Math.sin(p.th);
+  return lig0.map(([x, y]) => [x * c + y * (-s) + p.tx, x * s + y * c + p.ty]);
+  // note: matches numpy lig0 @ [[c,s],[-s,c]]  ->  (xc - ys, xs + yc)? use same convention as python
+}
+// python: lig0 @ [[c,s],[-s,c]] gives [x*c + y*(-s), x*s + y*c]; keep that exactly:
+function tf(p) {
+  const c = Math.cos(p.th), s = Math.sin(p.th);
+  return lig0.map(([x, y]) => [x * c - y * s + p.tx, x * s + y * c + p.ty]);
+}
+function lj(r, eps, sig) { const a = Math.pow(sig / r, 6); return 4 * eps * (a * a - a); }
+function parts(p) {
+  const L = tf(p); let evdw = 0, eele = 0;
+  for (const li of [0, 1, 2, 3]) for (let j = 0; j < rec.length; j++) {
+    let dx = L[li][0] - rec[j][0], dy = L[li][1] - rec[j][1];
+    let d = Math.max(0.72, Math.hypot(dx, dy));
+    evdw += lj(d, 0.3, 0.95);
+    eele += 3.5 * ligq[li] * recq[j] / d;
+  }
+  return { evdw, eele, tot: evdw + eele };
+}
+
+// ---- background funnel heatmap (coarse, cached) ----
+let heat = null;
+function buildHeat() {
+  const gw = 80, gh = 54, img = ctx.createImageData(W, H);
+  const rots = [0, 1, 2, 3, 4, 5].map(k => k * Math.PI / 3);
+  const grid = [];
+  let lo = 1e9, hi = -1e9;
+  for (let j = 0; j < gh; j++) { grid.push([]); for (let i = 0; i < gw; i++) {
+    const x = wx0 + (wx1 - wx0) * i / (gw - 1), y = wy0 + (wy1 - wy0) * j / (gh - 1);
+    let best = 1e9;
+    for (const th of rots) { const e = parts({ tx: x, ty: y, th }).tot; if (e < best) best = e; }
+    best = Math.max(-3.5, Math.min(4, best)); grid[j].push(best);
+    if (best < lo) lo = best; if (best > hi) hi = best;
+  } }
+  // viridis-ish ramp
+  function col(t) { // t 0..1 low->high  (we invert so low=dark blue, high=yellow)
+    const stops = [[68,1,84],[59,82,139],[33,145,140],[94,201,98],[253,231,37]];
+    const f = t * (stops.length - 1), k = Math.min(stops.length - 2, Math.floor(f)), u = f - k;
+    return stops[k].map((c, i) => Math.round(c + (stops[k + 1][i] - c) * u));
+  }
+  for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
+    const gi = px / W * (gw - 1), gj = (1 - py / H) * (gh - 1);
+    const i0 = Math.floor(gi), j0 = Math.floor(gj);
+    const v = grid[Math.min(gh-1,j0)][Math.min(gw-1,i0)];
+    const t = (v - lo) / (hi - lo + 1e-9);
+    const [r, g, b] = col(t);
+    const o = (py * W + px) * 4;
+    img.data[o] = r; img.data[o+1] = g; img.data[o+2] = b; img.data[o+3] = 140;
+  }
+  heat = img;
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  if (heat) { ctx.putImageData(heat, 0, 0); }
+  // receptor atoms
+  for (let j = 0; j < rec.length; j++) {
+    ctx.beginPath(); ctx.arc(SX(rec[j][0]), SY(rec[j][1]), 11, 0, 7);
+    ctx.fillStyle = recq[j] < 0 ? "#d94f6b" : "#8aa0c8"; ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.stroke();
+  }
+  // ligand
+  const L = tf(pose);
+  ctx.beginPath();
+  L.forEach(([x, y], i) => { const px = SX(x), py = SY(y); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+  ctx.closePath(); ctx.lineWidth = 3; ctx.strokeStyle = css("--accent") || "#5b3a8c"; ctx.stroke();
+  L.forEach(([x, y], i) => {
+    ctx.beginPath(); ctx.arc(SX(x), SY(y), i === 0 ? 10 : 8, 0, 7);
+    ctx.fillStyle = i === 0 ? "#c2416b" : (css("--accent") || "#5b3a8c"); ctx.fill();
+  });
+  // readout
+  const p = parts(pose);
+  $("sc").textContent = p.tot.toFixed(2);
+  $("vdw").textContent = p.evdw.toFixed(2);
+  $("ele").textContent = p.eele.toFixed(2);
+  const v = $("verdict");
+  if (p.tot > 1.5) { v.innerHTML = "<b style='color:var(--bad)'>clash / no fit</b>"; }
+  else if (p.tot > -0.5) { v.innerHTML = "weak contact"; }
+  else if (p.tot > -1.6) { v.innerHTML = "<b style='color:var(--c)'>decent pose</b>"; }
+  else { v.innerHTML = "<b style='color:var(--ok)'>excellent fit</b>"; }
+}
+
+// ---- controls ----
+const thS = slider("spin the ligand (°)", 0, 360, 1, 180, v => v.toFixed(0) + "°", v => { pose.th = v * Math.PI / 180; draw(); });
+$("ctl").append(thS.el);
+
+// ---- drag ----
+let drag = false, off = [0, 0];
+function near(px, py) { return Math.hypot(px - SX(tf(pose)[0][0]), py - SY(tf(pose)[0][1])) < 60 ||
+  tf(pose).some(([x, y]) => Math.hypot(px - SX(x), py - SY(y)) < 22); }
+function evpos(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; }
+cv.addEventListener("pointerdown", e => { const [px, py] = evpos(e); if (near(px, py)) { drag = true; off = [WX(px) - pose.tx, WY(py) - pose.ty]; cv.setPointerCapture(e.pointerId); cv.classList.add("grab"); } });
+cv.addEventListener("pointermove", e => { if (!drag) return; const [px, py] = evpos(e); pose.tx = WX(px) - off[0]; pose.ty = WY(py) - off[1]; draw(); });
+cv.addEventListener("pointerup", () => { drag = false; cv.classList.remove("grab"); });
+
+// ---- auto-dock: animated random-restart ----
+let timer = null;
+function autodock() {
+  if (timer) { clearInterval(timer); timer = null; $("auto").textContent = "▶ Auto-dock"; return; }
+  $("auto").textContent = "■ Stop"; let best = null, tries = 0;
+  const seedrng = PG.rng(Date.now() & 0xffff);
+  timer = setInterval(() => {
+    // one random start + a short local hill-descent (coordinate-ish)
+    let p = { tx: -1 + 4 * seedrng(), ty: -2.5 + 5 * seedrng(), th: 6.283 * seedrng() };
+    let e = parts(p).tot, step = 0.5;
+    for (let it = 0; it < 120; it++) {
+      const cand = { tx: p.tx + (seedrng() - .5) * step, ty: p.ty + (seedrng() - .5) * step, th: p.th + (seedrng() - .5) * step };
+      const ec = parts(cand).tot;
+      if (ec < e) { p = cand; e = ec; } else { step *= 0.985; }
+    }
+    if (best === null || e < best.e) { best = { p, e }; pose = { ...p }; draw(); }
+    if (++tries >= 60) { clearInterval(timer); timer = null; $("auto").textContent = "▶ Auto-dock"; pose = { ...best.p }; thS.value = (pose.th * 180 / Math.PI) % 360; draw(); }
+  }, 60);
+}
+$("auto").addEventListener("click", autodock);
+$("reset").addEventListener("click", () => { pose = { tx: 2.6, ty: 1.8, th: Math.PI }; thS.value = 180; draw(); });
+
+buildHeat(); draw();
+</script>
+</body></html>
