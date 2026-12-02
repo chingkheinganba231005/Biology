@@ -264,7 +264,7 @@
      "n": "17",
      "title": "Gene circuits as dynamical systems",
      "path": "systems/17-gene-circuits/",
-     "ready": false,
+     "ready": true,
      "kind": "Project",
      "desc": "Differential equations for gene expression: switches, oscillators and feedback."
     },

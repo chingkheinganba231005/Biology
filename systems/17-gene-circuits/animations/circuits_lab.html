@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gene Circuits Lab</title><link rel="stylesheet" href="../../../assets/pg.css">
+<style>canvas{width:100%;max-width:460px;height:auto;display:block;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:crosshair}</style>
+</head><body>
+<div class="tabs">
+  <button class="on" data-t="toggle" type="button">Toggle switch (memory)</button>
+  <button data-t="rep" type="button">Repressilator (clock)</button>
+</div>
+
+<section class="pane on" id="toggle">
+  <div class="ctl" id="tctl"></div>
+  <canvas id="cv" width="460" height="460" aria-label="Toggle switch phase plane"></canvas>
+  <div class="row"><button id="clr" type="button">Clear trajectories</button></div>
+  <div class="msg">Click anywhere on the plane to drop a cell with that starting mix of proteins U and V, and watch it flow (green path) to one of the two <b>stable states</b> (black dots), the circuit's one-bit memory. The purple and pink lines are the nullclines; they cross three times when the switch is bistable. Slide the strength <b>β</b> down and watch the two states collide into one, memory lost.</div>
+</section>
+
+<section class="pane" id="rep">
+  <div class="ctl" id="rctl"></div>
+  <svg id="rsv" viewBox="0 0 700 320" role="img" aria-label="Repressilator oscillation"></svg>
+  <div class="msg" id="rmsg">Three genes in a repression ring. With a sharp enough switch (high <b>n</b>) and strong enough production (<b>β</b>) they never settle, they oscillate forever, a clock with no pacemaker. Turn n down and the oscillation dies into a steady state.</div>
+</section>
+
+<script src="../../../assets/pg.js"></script>
+<script>
+const {$, s, slider, plot, tabs, css} = PG; tabs();
+
+/* ---------- Toggle switch phase plane ---------- */
+const cv = $("cv"), ctx = cv.getContext("2d"), CW = cv.width, CH = cv.height;
+const LO = 0.01, HI = 4.5, n = 3;
+let beta = 4.0;
+const SX = u => (u - LO) / (HI - LO) * CW;
+const SY = v => CH - (v - LO) / (HI - LO) * CH;
+const UX = px => LO + px / CW * (HI - LO);
+const VY = py => LO + (CH - py) / CH * (HI - LO);
+let trajs = [];
+
+function drawToggle() {
+  ctx.clearRect(0, 0, CW, CH);
+  // nullclines
+  function curve(fn, color) { ctx.beginPath(); for (let i = 0; i <= 300; i++) { const a = LO + (HI - LO) * i / 300; const [x, y] = fn(a); i ? ctx.lineTo(SX(x), SY(y)) : ctx.moveTo(SX(x), SY(y)); } ctx.strokeStyle = color; ctx.lineWidth = 2.5; ctx.stroke(); }
+  curve(v => [beta / (1 + Math.pow(v, n)), v], css("--accent") || "#5b3a8c");   // du=0: u=β/(1+v^n)
+  curve(u => [u, beta / (1 + Math.pow(u, n))], css("--accent2") || "#c2416b");   // dv=0
+  // trajectories
+  for (const tr of trajs) {
+    ctx.beginPath(); tr.forEach(([u, v], i) => i ? ctx.lineTo(SX(u), SY(v)) : ctx.moveTo(SX(u), SY(v)));
+    ctx.strokeStyle = css("--ok") || "#1f8a4c"; ctx.lineWidth = 1.6; ctx.stroke();
+    const [eu, ev] = tr[tr.length - 1];
+    ctx.beginPath(); ctx.arc(SX(eu), SY(ev), 5, 0, 7); ctx.fillStyle = css("--ink") || "#000"; ctx.fill();
+    const [su, sv] = tr[0];
+    ctx.beginPath(); ctx.arc(SX(su), SY(sv), 3.5, 0, 7); ctx.fillStyle = css("--ok") || "#1f8a4c"; ctx.fill();
+  }
+}
+function integrate(u, v) {
+  const path = [[u, v]], dt = 0.03;
+  for (let i = 0; i < 1200; i++) {
+    const du = beta / (1 + Math.pow(v, n)) - u, dv = beta / (1 + Math.pow(u, n)) - v;
+    u += du * dt; v += dv * dt;
+    if (i % 4 === 0) path.push([u, v]);
+    if (Math.hypot(du, dv) < 1e-3) break;
+  }
+  return path;
+}
+cv.addEventListener("pointerdown", e => {
+  const r = cv.getBoundingClientRect();
+  const u = UX((e.clientX - r.left) * CW / r.width), v = VY((e.clientY - r.top) * CH / r.height);
+  trajs.push(integrate(Math.max(LO, u), Math.max(LO, v))); drawToggle();
+});
+$("clr").addEventListener("click", () => { trajs = []; drawToggle(); });
+const bS = slider("switch strength β", 1.5, 6, 0.5, 4, v => v.toFixed(1), v => { beta = v; trajs = trajs.map(t => integrate(t[0][0], t[0][1])); drawToggle(); });
+$("tctl").append(bS.el);
+// seed a couple of example trajectories
+trajs.push(integrate(0.3, 0.2)); trajs.push(integrate(3.5, 3.2)); drawToggle();
+
+/* ---------- Repressilator ---------- */
+function drawRep() {
+  const br = rB.value, nr = rN.value, dt = 0.01, T = 60, steps = T / dt;
+  let x = [1.0, 1.2, 1.1]; const ts = [], ys = [[], [], []];
+  for (let i = 0; i < steps; i++) {
+    const d = [br / (1 + Math.pow(x[2], nr)) - x[0], br / (1 + Math.pow(x[0], nr)) - x[1], br / (1 + Math.pow(x[1], nr)) - x[2]];
+    x = x.map((v, k) => v + d[k] * dt);
+    if (i % 10 === 0) { ts.push(i * dt); ys[0].push(x[0]); ys[1].push(x[1]); ys[2].push(x[2]); }
+  }
+  const cols = [css("--accent") || "#5b3a8c", css("--accent2") || "#c2416b", css("--ok") || "#1f8a4c"];
+  plot($("rsv"), [0, 1, 2].map(k => ({ xs: ts, ys: ys[k], color: cols[k], width: 1.8, label: "gene " + (k + 1) })),
+    { W: 700, H: 320, xmin: 0, xmax: T, ymin: 0, xlabel: "time", ylabel: "protein level" });
+  // detect whether it is still oscillating in the last third
+  const tail = ys[0].slice(Math.floor(ys[0].length * 0.66));
+  const amp = Math.max(...tail) - Math.min(...tail);
+  $("rmsg").innerHTML = amp > 0.3
+    ? "<b style='color:var(--ok)'>Oscillating</b> — the three genes chase each other endlessly; this is a working genetic clock. Lower <b>n</b> to watch the rhythm die out."
+    : "<b style='color:var(--bad)'>Settled</b> — with this little cooperativity the ring reaches a steady state and the clock stops. Raise <b>n</b> (and β) to restart it.";
+}
+const rB = slider("production β", 4, 20, 1, 12, v => v.toFixed(0), drawRep);
+const rN = slider("switch sharpness n", 1.5, 4, 0.1, 3, v => v.toFixed(1), drawRep);
+$("rctl").append(rB.el, rN.el);
+window.addEventListener("tabchange", drawRep);
+drawRep();
+</script>
+</body></html>
