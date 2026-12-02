@@ -280,7 +280,7 @@
      "n": "19",
      "title": "Tumour growth and cancer evolution",
      "path": "systems/19-tumour-evolution/",
-     "ready": false,
+     "ready": true,
      "kind": "Project",
      "desc": "Growth laws, agent-based tumours, clonal evolution and how drug resistance emerges."
     }

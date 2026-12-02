@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tumour Therapy Lab</title><link rel="stylesheet" href="../../../assets/pg.css"></head><body>
+<div class="ctl" id="ctl"></div>
+<div class="row">
+  <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="combo"> add a second drug that kills the resistant clone (combination)</label>
+</div>
+<svg id="sv" viewBox="0 0 720 340" role="img" aria-label="Tumour burden over time"></svg>
+<div class="read" style="margin:8px 0">
+  <span class="stat">lowest burden <b id="nad">—</b></span>
+  <span class="stat">final burden <b id="fin">—</b></span>
+  <span class="stat" id="verdict"></span>
+</div>
+<div class="msg">The drug switches on at the shaded time. The total tumour (black) drops as sensitive cells (pink) die, but if any <b>resistant</b> cells (purple) were present beforehand, they regrow once the field is clear, <b>relapse</b>. Push the pre-existing resistant fraction to zero for a cure; add a <b>second drug</b> to see how combination therapy can finish the job.</div>
+<script src="../../../assets/pg.js"></script>
+<script>
+const {$, s, slider, plot} = PG;
+const K = 1e9, g_s = 0.5, g_r = 0.45, tEnd = 60, treatStart = 8;
+
+function simulate(resFrac, kill, combo) {
+  const dt = 0.05, n = Math.round(tEnd / dt);
+  let Ns = 3e8 * (1 - resFrac), Nr = 3e8 * resFrac;
+  const ts = [], tot = [], sarr = [], rarr = [];
+  const deriv = (Ns, Nr, drug) => {
+    const N = Ns + Nr;
+    const dNs = g_s * Ns * (1 - N / K) - (drug ? kill : 0) * Ns;
+    const dNr = g_r * Nr * (1 - N / K) - (drug && combo ? kill * 0.9 : 0) * Nr;
+    return [dNs, dNr];
+  };
+  for (let i = 0; i < n; i++) {
+    const t = i * dt, drug = t >= treatStart;
+    ts.push(t); tot.push(Math.max(1, Ns + Nr)); sarr.push(Math.max(1, Ns)); rarr.push(Math.max(1, Nr));
+    const k1 = deriv(Ns, Nr, drug);
+    const k2 = deriv(Ns + dt/2*k1[0], Nr + dt/2*k1[1], drug);
+    const k3 = deriv(Ns + dt/2*k2[0], Nr + dt/2*k2[1], drug);
+    const k4 = deriv(Ns + dt*k3[0], Nr + dt*k3[1], drug);
+    Ns = Math.max(0, Ns + dt/6*(k1[0]+2*k2[0]+2*k3[0]+k4[0]));
+    Nr = Math.max(0, Nr + dt/6*(k1[1]+2*k2[1]+2*k3[1]+k4[1]));
+  }
+  return { ts, tot, sarr, rarr };
+}
+
+const ctls = {
+  res: slider("pre-existing resistant fraction", 0, 0.01, 0.0001, 0.0001, v => v === 0 ? "none" : "1 in " + Math.round(1/v), draw),
+  kill: slider("drug kill rate", 0.3, 2.5, 0.1, 1.2, v => v.toFixed(1), draw),
+};
+Object.values(ctls).forEach(c => $("ctl").append(c.el));
+$("combo").addEventListener("change", draw);
+
+const L10 = x => Math.log10(Math.max(1, x));
+function draw() {
+  const r = simulate(ctls.res.value, ctls.kill.value, $("combo").checked);
+  const svg = $("sv");
+  const map = plot(svg, [
+    { xs: r.ts, ys: r.tot.map(L10), color: "var(--ink)", width: 2.4, label: "total" },
+    { xs: r.ts, ys: r.sarr.map(L10), color: "var(--accent2)", width: 1.5, label: "sensitive" },
+    { xs: r.ts, ys: r.rarr.map(L10), color: "var(--accent)", width: 1.5, label: "resistant" },
+  ], { W: 720, H: 340, xmin: 0, xmax: tEnd, ymin: 0, ymax: 9.5, yticks: 5,
+       xlabel: "time (weeks)", ylabel: "tumour cells", yfmt: v => "1e" + v.toFixed(0) });
+  // drug-on band behind
+  const band = s("rect", { x: map.X(treatStart), y: map.Y(9.5), width: map.X(tEnd) - map.X(treatStart), height: map.Y(0) - map.Y(9.5), fill: "var(--ok)", opacity: 0.08 });
+  svg.insertBefore(band, svg.firstChild);
+  svg.append(s("text", { x: map.X(treatStart) + 4, y: map.Y(9.3), class: "tx" }, "drug on →"));
+  const nadir = Math.min(...r.tot), final = r.tot[r.tot.length - 1];
+  $("nad").textContent = nadir.toExponential(0); $("fin").textContent = final.toExponential(0);
+  const v = $("verdict");
+  if (final < 1e4) v.innerHTML = "<b style='color:var(--ok)'>tumour cleared ✓</b>";
+  else if (final > nadir * 10) v.innerHTML = "<b style='color:var(--bad)'>relapse (resistant regrowth)</b>";
+  else v.innerHTML = "<b style='color:var(--c)'>remission (controlled, not cured)</b>";
+}
+draw();
+</script>
+</body></html>
