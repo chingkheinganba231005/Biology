@@ -37,11 +37,25 @@
     <p class="eyebrow">Omics and ML · Chapter 9</p>
     <h1>Deep learning on DNA</h1>
     <p class="lede">Neural networks that read raw sequence. One-hot encoding, the convolution as a motif scanner, a real convolutional network trained in PyTorch, and the payoff: reading its learned filters back as the binding motifs it discovered on its own.</p>
-    <p class="meta">About 3 hours · Chapter 8; prerequisite P6 (gene regulation)</p>
+    <p class="meta">About 3 hours · Primer S3; chapter 8; prerequisite P6 (gene regulation)</p>
 <p>Chapter 8 fed hand-chosen genes to a classifier. But the deepest questions in regulatory genomics are about the <strong>raw sequence</strong> itself: which stretches of DNA control a gene, where a protein binds, what a non-coding mutation does (prerequisite P6). Classical methods needed you to define features (k-mers, known motifs). Deep learning changed the game: feed a network raw sequence and the right labels, and it <strong>learns the features itself</strong>. This chapter builds a convolutional neural network that reads DNA, trains it with PyTorch, and, crucially, opens it up to see that it has rediscovered real transcription-factor binding motifs from scratch.</p>
 <div class="box eli5">
 <p class="lab">Like you’re five</p>
 <p>Show a child thousands of photos labelled "cat" or "no cat" and they learn what a cat looks like without being told about whiskers or ears. A convolutional network does the same with DNA: show it thousands of sequences labelled "a protein binds here" or "it doesn't", and it learns the short patterns (motifs) that matter, all by itself. The beautiful part is that afterwards you can look inside the network and <em>read out</em> the patterns it learned, and they turn out to be the real binding sites biologists had catalogued.</p>
+</div>
+<div class="box prereq">
+<p class="lab">Before you start — what you need</p>
+<ul>
+<li><b>Primer S3 (regression/GLM)</b>: a neural network is logistic regression stacked and bent. The loss we minimise (<code>BCEWithLogitsLoss</code>) is the logistic loss from S3, and the final layer is a logistic classifier.</li>
+<li><b>Chapter 8</b>: train/test splits, overfitting and honest evaluation. Deep nets overfit even more eagerly, so the same discipline applies.</li>
+<li><b>Maths</b>: matrix/vector multiplication, and the idea of a <b>gradient</b> (which way to nudge a number to reduce error). We keep the calculus implicit, PyTorch does it for you.</li>
+<li><b>Biology</b>: P6 (gene regulation) for transcription-factor binding motifs, the thing the network learns.</li>
+</ul>
+<p>If you've never seen a neural network, that's fine, we build this one from a single convolution up.</p>
+</div>
+<div class="box tools">
+<p class="lab">Tools of the trade</p>
+<p><b>What the industry uses.</b> <b>PyTorch</b> is the dominant deep-learning framework in research and at most companies (<b>TensorFlow/Keras</b> is the main alternative), and it's what we use here. Real genomic deep-learning models are built the same way, just bigger: <b>DeepSEA</b> and <b>Basset</b> (early CNNs on regulatory DNA), <b>Enformer</b> and <b>Borzoi</b> (long-range transformers), and sequence models from DeepMind and the Nucleotide-Transformer family. The convolution-as-motif-scanner idea you build here is literally the first layer of all of them.</p>
 </div>
 <h2 id="dna-as-a-tensor-one-hot-encoding">DNA as a tensor: one-hot encoding</h2>
 <p>A neural network consumes numbers, not letters. The standard encoding of DNA is <strong>one-hot</strong>: each base becomes a length-4 vector with a 1 in the slot for A, C, G or T. A sequence of length $L$ becomes a $4 \times L$ matrix, an image with 4 rows.</p>

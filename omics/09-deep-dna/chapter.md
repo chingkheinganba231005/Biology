@@ -5,7 +5,7 @@ number: "9"
 subtitle: Neural networks that read raw sequence. One-hot encoding, the convolution as a motif scanner, a real convolutional network trained in PyTorch, and the payoff: reading its learned filters back as the binding motifs it discovered on its own.
 notebook: deep_dna.ipynb
 time: About 3 hours
-needs: Chapter 8; prerequisite P6 (gene regulation)
+needs: Primer S3; chapter 8; prerequisite P6 (gene regulation)
 prev: ../08-ml-cancer/index.html
 prev_title: 8 · Machine learning for cancer genomics
 next: ../10-protein-ml/index.html
@@ -16,6 +16,20 @@ Chapter 8 fed hand-chosen genes to a classifier. But the deepest questions in re
 
 :::eli5
 Show a child thousands of photos labelled "cat" or "no cat" and they learn what a cat looks like without being told about whiskers or ears. A convolutional network does the same with DNA: show it thousands of sequences labelled "a protein binds here" or "it doesn't", and it learns the short patterns (motifs) that matter, all by itself. The beautiful part is that afterwards you can look inside the network and *read out* the patterns it learned, and they turn out to be the real binding sites biologists had catalogued.
+:::
+
+:::prereq
+<ul>
+<li><b>Primer S3 (regression/GLM)</b>: a neural network is logistic regression stacked and bent. The loss we minimise (<code>BCEWithLogitsLoss</code>) is the logistic loss from S3, and the final layer is a logistic classifier.</li>
+<li><b>Chapter 8</b>: train/test splits, overfitting and honest evaluation. Deep nets overfit even more eagerly, so the same discipline applies.</li>
+<li><b>Maths</b>: matrix/vector multiplication, and the idea of a <b>gradient</b> (which way to nudge a number to reduce error). We keep the calculus implicit, PyTorch does it for you.</li>
+<li><b>Biology</b>: P6 (gene regulation) for transcription-factor binding motifs, the thing the network learns.</li>
+</ul>
+If you've never seen a neural network, that's fine, we build this one from a single convolution up.
+:::
+
+:::tools
+<b>What the industry uses.</b> <b>PyTorch</b> is the dominant deep-learning framework in research and at most companies (<b>TensorFlow/Keras</b> is the main alternative), and it's what we use here. Real genomic deep-learning models are built the same way, just bigger: <b>DeepSEA</b> and <b>Basset</b> (early CNNs on regulatory DNA), <b>Enformer</b> and <b>Borzoi</b> (long-range transformers), and sequence models from DeepMind and the Nucleotide-Transformer family. The convolution-as-motif-scanner idea you build here is literally the first layer of all of them.
 :::
 
 ## DNA as a tensor: one-hot encoding

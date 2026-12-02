@@ -18,6 +18,19 @@ A protein's sequence determines its 3D structure (prerequisite P5's Anfinsen), a
 If you have many versions of the same protein from different species, you can learn a lot by comparing them. Positions that never change are important (the protein breaks if you touch them). And here is the magic: if two positions always change *together*, one mutating to "undo" the other's change, they must be touching in the folded structure, like two puzzle pieces that have to stay compatible. Collect enough of these "they move together" signals and you can sketch which parts of the chain fold next to which, the skeleton of the 3D shape, from sequences alone. AlphaFold took this idea and a huge neural network and nailed the full structure.
 :::
 
+:::prereq
+<ul>
+<li><b>Chapters 2-3</b>: sequence alignment and building a multiple-sequence alignment (MSA), the coevolution signal is read straight off an MSA.</li>
+<li><b>Chapter 9</b>: neural networks and embeddings, protein language models are the same idea applied to amino-acid sequences.</li>
+<li><b>Maths</b>: correlation and <b>mutual information</b> (how much knowing one column tells you about another), that's the coevolution measure. A little linear algebra for PCA.</li>
+<li><b>Biology</b>: P5 (proteins, structure and function) for what a contact and a fold are.</li>
+</ul>
+:::
+
+:::tools
+<b>What the industry uses.</b> <b>Biopython</b> is the standard library for parsing structures (<code>Bio.PDB</code>) and alignments (<code>Bio.Align</code>), and it's what we use. The models that changed the field: <b>AlphaFold2/3</b> and the easy-to-run <b>ColabFold</b> for structure prediction, <b>ESM</b> (Meta's protein language models) for embeddings and zero-shot predictions, and <b>Foldseek</b> for structure search. Building an MSA in practice uses <b>HMMER</b> (<code>jackhmmer</code>) or <b>MMseqs2</b>. We build the coevolution-to-contacts idea by hand so you understand the signal AlphaFold learned to exploit.
+:::
+
 ## Representing a protein for a machine
 
 A protein is a string over 20 amino acids (prerequisite P5). As with DNA (chapter 9), the simplest encoding is one-hot (20 numbers per residue), but amino acids have rich chemistry (size, charge, hydrophobicity), so we can also encode each by its properties, or, best of all, by a learned **embedding** (below). First, the two classical signals that come not from one sequence but from a whole **family** of related sequences (a multiple sequence alignment, chapter 2): **conservation** and **coevolution**.
