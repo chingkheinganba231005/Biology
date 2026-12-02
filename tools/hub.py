@@ -6,7 +6,7 @@ import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 course = json.load(open(os.path.join(ROOT, "tools", "course.json"), encoding="utf-8"))
-PIP = "python3 -m pip install -U jupyter numpy pandas matplotlib scipy scikit-learn biopython rdkit requests"
+PIP = "python3 -m pip install -U jupyter numpy pandas matplotlib seaborn scipy scikit-learn statsmodels biopython rdkit scanpy lifelines torch requests"
 
 cards = []
 for tr in course["tracks"]:

@@ -5,7 +5,7 @@ number: "21"
 subtitle: The central question of a cancer trial is simple, does the treatment help people live longer?, but the data are awkward, some patients are still alive when the study ends, so you never see their full survival time. We build the tools that handle this censoring from scratch, the Kaplan–Meier curve, the log-rank test, and Cox regression, the statistical backbone of clinical oncology.
 notebook: survival.ipynb
 time: About 3 hours
-needs: Chapters 8 and 20, basic probability
+needs: Primers S2 and S3; chapters 8 and 20
 prev: ../20-cancer-genomics/index.html
 prev_title: 20 · Cancer genomics
 next: ../22-capstone-drug/index.html
@@ -16,6 +16,19 @@ Does a new drug extend life? Does a gene predict a worse prognosis? These are **
 
 :::eli5
 Suppose you want to know how long a treatment lets patients live, but your study only ran for five years, and plenty of patients are happily still alive at the end. You cannot just average the death times you observed, that throws away the survivors and makes the drug look worse than it is. Survival analysis is the clever bookkeeping that uses every patient for exactly as long as you watched them: a survivor "still alive at year 5" counts as real evidence of living at least five years. From that it draws the famous stair-step survival curve, tests whether two curves really differ, and measures how much a risk factor (a gene, a dose, an age) changes your odds.
+:::
+
+:::prereq
+<ul>
+<li><b>Primer S2 (significance)</b>: p-values and confidence intervals. The log-rank test produces a p-value, and the Cox model a confidence interval, you'll read both here.</li>
+<li><b>Primer S3 (regression/GLM)</b>: the Cox model is a regression where the coefficient becomes a <b>hazard ratio</b>, the same shape as the odds ratios and fold-changes there.</li>
+<li><b>Maths</b>: exponentials and logs, and the idea of a probability. No heavy calculus.</li>
+<li><b>Chapters 8 and 20</b> for the genomics the risk-score example builds on.</li>
+</ul>
+:::
+
+:::tools
+<b>What the industry uses.</b> In Python the standard survival library is <b>lifelines</b> (<code>KaplanMeierFitter</code>, <code>CoxPHFitter</code>) with <b>scikit-survival</b> for machine-learning survival models; in R it's the <code>survival</code> package. <code>statsmodels</code> also has a Cox model (<code>PHReg</code>). We build Kaplan-Meier, the log-rank test and Cox by hand first, because they're short and you learn far more seeing the machinery, then we check our from-scratch numbers against <b>lifelines</b> so you can see they agree and know how to drive the real tool.
 :::
 
 ## Censoring: the problem that defines the field
@@ -171,6 +184,27 @@ R["HR"] = f"{HR:.2f}"; R["ci_lo"] = f"{ci[0]:.2f}"; R["ci_hi"] = f"{ci[1]:.2f}"
 ```
 
 Cox recovers a hazard ratio of {{HR}} (95% CI {{ci_lo}}–{{ci_hi}}) for the treatment, close to the true 0.60 we simulated, and the confidence interval excludes 1, agreeing with the log-rank test that the effect is real. A hazard ratio of {{HR}} means the treatment reduces the instantaneous risk of death by roughly a third at any moment.
+
+Now the check that matters for a real job: do our hand-built numbers match the standard tool? We hand the same data to **lifelines**, the library you'd actually use, and compare.
+
+```python
+import pandas as pd
+from lifelines import CoxPHFitter, KaplanMeierFitter
+
+# lifelines wants a tidy dataframe: one row per patient, with duration, event, and covariates
+cox_df = pd.DataFrame({"time": T, "event": E, "treatment": x})
+cph = CoxPHFitter().fit(cox_df, duration_col="time", event_col="event")
+HR_lifelines = np.exp(cph.params_["treatment"])
+print(f"our from-scratch Cox HR: {HR:.3f}")
+print(f"lifelines Cox HR:        {HR_lifelines:.3f}   (should match)")
+
+# lifelines also gives Kaplan-Meier in two lines, this is how you'd really draw a survival curve
+kmf = KaplanMeierFitter()
+kmf.fit(time, event)
+print(f"median survival (lifelines): {kmf.median_survival_time_:.0f} months")
+```
+
+The from-scratch and lifelines hazard ratios agree to the decimal. That's the point of building it by hand once: now the one-liner isn't magic, you know exactly what `CoxPHFitter` is maximising and what its output means. On the job you'd use lifelines (or scikit-survival for ML-style survival models), but you'd read its results with the understanding you just built.
 
 ## Survival meets genomics: risk stratification
 
